@@ -1,0 +1,139 @@
+import { ALL_PIECES, PIECE_MAP, PUZZLE_SETS } from "@/data/puzzles";
+import type { InventoryRow, PlayerProfile, TradeMatch } from "./types";
+
+/**
+ * Tạo map piece_id -> quantity cho 1 user
+ */
+export function buildInventoryMap(rows: InventoryRow[]): Record<string, number> {
+  const map: Record<string, number> = {};
+  for (const r of rows) {
+    map[r.piece_id] = r.quantity;
+  }
+  return map;
+}
+
+/**
+ * Tìm tất cả đối tác có thể trao đổi với người chơi hiện tại.
+ * Ưu tiên kèo 2 chiều (bạn cần họ dư + họ cần bạn dư) lên đầu.
+ */
+export function computeTradeMatches(
+  currentUserId: string,
+  myInventory: Record<string, number>,
+  profiles: PlayerProfile[],
+  allInventoryRows: InventoryRow[]
+): TradeMatch[] {
+  const byUser = new Map<string, { inv: Record<string, number>; lastUpdated: string }>();
+
+  for (const row of allInventoryRows) {
+    if (row.user_id === currentUserId) continue;
+    let entry = byUser.get(row.user_id);
+    if (!entry) {
+      entry = { inv: {}, lastUpdated: row.updated_at };
+      byUser.set(row.user_id, entry);
+    }
+    entry.inv[row.piece_id] = row.quantity;
+    if (row.updated_at > entry.lastUpdated) {
+      entry.lastUpdated = row.updated_at;
+    }
+  }
+
+  const profileMap = new Map(profiles.map((p) => [p.id, p]));
+  const matches: TradeMatch[] = [];
+
+  for (const [partnerId, data] of byUser.entries()) {
+    const partner = profileMap.get(partnerId);
+    if (!partner) continue;
+
+    const theyCanGiveYou: { pieceId: string; extraQty: number }[] = [];
+    const youCanGiveThem: { pieceId: string; extraQty: number }[] = [];
+
+    for (const piece of ALL_PIECES) {
+      const myQty = myInventory[piece.id] ?? 0;
+      const theirQty = data.inv[piece.id] ?? 0;
+
+      if (myQty === 0 && theirQty >= 2) {
+        theyCanGiveYou.push({ pieceId: piece.id, extraQty: theirQty - 1 });
+      }
+      if (myQty >= 2 && theirQty === 0) {
+        youCanGiveThem.push({ pieceId: piece.id, extraQty: myQty - 1 });
+      }
+    }
+
+    if (theyCanGiveYou.length === 0 && youCanGiveThem.length === 0) continue;
+
+    const mutualScore = Math.min(theyCanGiveYou.length, youCanGiveThem.length);
+    matches.push({
+      partner,
+      theyCanGiveYou,
+      youCanGiveThem,
+      mutualScore,
+      lastUpdated: data.lastUpdated,
+    });
+  }
+
+  matches.sort((a, b) => {
+    if (b.mutualScore !== a.mutualScore) return b.mutualScore - a.mutualScore;
+    if (b.theyCanGiveYou.length !== a.theyCanGiveYou.length) {
+      return b.theyCanGiveYou.length - a.theyCanGiveYou.length;
+    }
+    return b.lastUpdated.localeCompare(a.lastUpdated);
+  });
+
+  return matches;
+}
+
+/**
+ * Tạo đoạn text tóm tắt kho để copy dán thẳng lên kênh chat Discord
+ */
+export function buildDiscordSummaryText(myInventory: Record<string, number>): string {
+  const missingLines: string[] = [];
+  const extraLines: string[] = [];
+
+  for (const set of PUZZLE_SETS) {
+    const missingInSet: string[] = [];
+    const extraInSet: string[] = [];
+
+    for (const piece of set.pieces) {
+      const qty = myInventory[piece.id] ?? 0;
+      if (qty === 0) missingInSet.push(`#${piece.index}`);
+      if (qty >= 2) extraInSet.push(`#${piece.index}(x${qty - 1})`);
+    }
+
+    if (missingInSet.length > 0) {
+      missingLines.push(`• **${set.name}**: ${missingInSet.join(", ")}`);
+    }
+    if (extraInSet.length > 0) {
+      extraLines.push(`• **${set.name}**: ${extraInSet.join(", ")}`);
+    }
+  }
+
+  return [
+    "📌 **CẦN TÌM (Thiếu):**",
+    missingLines.length > 0 ? missingLines.join("\n") : "• Đã đủ hết!",
+    "",
+    "🎁 **CÓ THỂ CHIA SẺ (Dư):**",
+    extraLines.length > 0 ? extraLines.join("\n") : "• Chưa có mảnh dư",
+  ].join("\n");
+}
+
+/**
+ * Tạo tin nhắn mẫu khi nhắn tin Discord cho đối tác
+ */
+export function buildTradeDmTemplate(match: TradeMatch): string {
+  const wantList = match.theyCanGiveYou
+    .slice(0, 3)
+    .map((x) => PIECE_MAP[x.pieceId]?.name ?? x.pieceId)
+    .join(", ");
+  const giveList = match.youCanGiveThem
+    .slice(0, 3)
+    .map((x) => PIECE_MAP[x.pieceId]?.name ?? x.pieceId)
+    .join(", ");
+
+  if (wantList && giveList) {
+    return `Chào ${match.partner.display_name || match.partner.username}! Mình thấy bạn đang dư [${wantList}] và thiếu [${giveList}]. Mình đổi link với nhau nhé!`;
+  }
+  if (wantList) {
+    return `Chào ${match.partner.display_name || match.partner.username}! Mình thấy bạn đang dư [${wantList}], bạn có thể chia sẻ cho mình xin 1 link được không?`;
+  }
+  return `Chào ${match.partner.display_name || match.partner.username}! Mình đang dư [${giveList}] mà thấy bạn thiếu, mình gửi link cho bạn nhé!`;
+}

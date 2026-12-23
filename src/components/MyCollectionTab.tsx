@@ -1,0 +1,304 @@
+"use client";
+
+import { useState } from "react";
+import { Check, Copy, Minus, Plus, Share2 } from "lucide-react";
+import { PUZZLE_SETS, RARITY_META } from "@/data/puzzles";
+import { buildDiscordSummaryText } from "@/lib/matching";
+
+interface MyCollectionTabProps {
+  inventory: Record<string, number>;
+  onUpdateQuantity: (pieceId: string, newQuantity: number) => void;
+  canEdit: boolean;
+  onRequireLogin: () => void;
+}
+
+export function MyCollectionTab({
+  inventory,
+  onUpdateQuantity,
+  canEdit,
+  onRequireLogin,
+}: MyCollectionTabProps) {
+  const [selectedSetId, setSelectedSetId] = useState<string>(PUZZLE_SETS[0].id);
+  const [copiedSummary, setCopiedSummary] = useState(false);
+
+  const activeSet =
+    PUZZLE_SETS.find((s) => s.id === selectedSetId) ?? PUZZLE_SETS[0];
+
+  const totalOwned = PUZZLE_SETS.reduce((acc, set) => {
+    return (
+      acc +
+      set.pieces.filter((p) => (inventory[p.id] ?? 0) >= 1).length
+    );
+  }, 0);
+  const totalPieces = PUZZLE_SETS.reduce((acc, s) => acc + s.totalPieces, 0);
+  const totalExtra = PUZZLE_SETS.reduce((acc, set) => {
+    return (
+      acc +
+      set.pieces.reduce(
+        (sum, p) => sum + Math.max(0, (inventory[p.id] ?? 0) - 1),
+        0
+      )
+    );
+  }, 0);
+
+  const handleCopySummary = async () => {
+    const text = buildDiscordSummaryText(inventory);
+    await navigator.clipboard.writeText(text);
+    setCopiedSummary(true);
+    setTimeout(() => setCopiedSummary(false), 2000);
+  };
+
+  const handleCardClick = (pieceId: string, currentQty: number) => {
+    if (!canEdit) {
+      onRequireLogin();
+      return;
+    }
+    // Click nhanh trên thẻ: 0 -> 1 -> 2 -> 0
+    const nextQty = currentQty === 0 ? 1 : currentQty === 1 ? 2 : 0;
+    onUpdateQuantity(pieceId, nextQty);
+  };
+
+  const handleStep = (
+    e: React.MouseEvent,
+    pieceId: string,
+    delta: number,
+    currentQty: number
+  ) => {
+    e.stopPropagation();
+    if (!canEdit) {
+      onRequireLogin();
+      return;
+    }
+    const next = Math.max(0, Math.min(99, currentQty + delta));
+    onUpdateQuantity(pieceId, next);
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Thanh tổng quan + nút copy Discord */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+        <div className="flex flex-wrap items-center gap-4 text-sm">
+          <div>
+            <span className="text-slate-400">Tổng tiến độ: </span>
+            <span className="font-bold text-slate-100">
+              {totalOwned}/{totalPieces}
+            </span>
+            <span className="text-slate-500"> bức ảnh</span>
+          </div>
+          <div className="h-4 w-px bg-slate-800 hidden sm:block" />
+          <div>
+            <span className="text-slate-400">Đang dư để đổi: </span>
+            <span className="font-bold text-amber-300">{totalExtra}</span>
+            <span className="text-slate-500"> mảnh</span>
+          </div>
+          <div className="h-4 w-px bg-slate-800 hidden sm:block" />
+          <div>
+            <span className="text-slate-400">Đang thiếu: </span>
+            <span className="font-bold text-rose-300">
+              {totalPieces - totalOwned}
+            </span>
+            <span className="text-slate-500"> mảnh</span>
+          </div>
+        </div>
+
+        <button
+          onClick={handleCopySummary}
+          className="flex items-center justify-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/15 px-3.5 py-2 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/25 transition-colors"
+        >
+          {copiedSummary ? (
+            <>
+              <Check className="w-4 h-4 text-emerald-400" />
+              Đã copy tóm tắt cho Discord!
+            </>
+          ) : (
+            <>
+              <Copy className="w-4 h-4" />
+              Copy tóm tắt dán lên Discord
+            </>
+          )}
+        </button>
+      </div>
+
+      {/* Chọn 6 bộ tranh */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        {PUZZLE_SETS.map((set) => {
+          const ownedInSet = set.pieces.filter(
+            (p) => (inventory[p.id] ?? 0) >= 1
+          ).length;
+          const extraInSet = set.pieces.reduce(
+            (sum, p) => sum + Math.max(0, (inventory[p.id] ?? 0) - 1),
+            0
+          );
+          const isSelected = set.id === activeSet.id;
+
+          return (
+            <button
+              key={set.id}
+              onClick={() => setSelectedSetId(set.id)}
+              className={`group relative flex flex-col items-start rounded-xl border p-3 text-left transition-all ${
+                isSelected
+                  ? "border-indigo-500 bg-indigo-500/15 shadow-md shadow-indigo-950/30"
+                  : "border-slate-800 bg-slate-900/60 hover:border-slate-700 hover:bg-slate-900"
+              }`}
+            >
+              <span
+                className={`text-sm font-semibold line-clamp-1 ${
+                  isSelected ? "text-white" : "text-slate-200"
+                }`}
+              >
+                {set.name}
+              </span>
+              <div className="mt-1.5 flex w-full items-center justify-between text-xs">
+                <span
+                  className={
+                    ownedInSet === set.totalPieces
+                      ? "font-semibold text-emerald-400"
+                      : "text-slate-400"
+                  }
+                >
+                  {ownedInSet}/{set.totalPieces} ảnh
+                </span>
+                {extraInSet > 0 && (
+                  <span className="rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-amber-300">
+                    +{extraInSet} dư
+                  </span>
+                )}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Header của bộ tranh đang chọn */}
+      <div
+        className={`rounded-2xl border border-slate-800 bg-gradient-to-r ${activeSet.gradient} p-4 sm:p-5`}
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 className={`text-xl font-bold ${activeSet.accentColor}`}>
+              {activeSet.name}
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
+              Bấm vào thẻ để chuyển nhanh trạng thái (Thiếu → Đã có → Dư), hoặc
+              dùng nút <strong>- / +</strong> để chỉnh đúng số lượng như trong
+              game.
+            </p>
+          </div>
+          <div className="flex items-center gap-3 text-xs text-slate-300">
+            <span className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-slate-600" /> Thiếu (0)
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" /> Đủ (1)
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-amber-400" /> Dư (2+)
+            </span>
+          </div>
+        </div>
+
+        {/* Lưới mảnh ghép */}
+        <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+          {activeSet.pieces.map((piece) => {
+            const qty = inventory[piece.id] ?? 0;
+            const rarity = RARITY_META[piece.rarity];
+            const isMissing = qty === 0;
+            const isExtra = qty >= 2;
+
+            return (
+              <div
+                key={piece.id}
+                onClick={() => handleCardClick(piece.id, qty)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    handleCardClick(piece.id, qty);
+                  }
+                }}
+                className={`relative flex flex-col justify-between rounded-xl border p-3 transition-all cursor-pointer select-none min-h-[124px] ${
+                  isMissing
+                    ? "border-slate-800 bg-slate-950/70 opacity-75 hover:opacity-100 hover:border-slate-700"
+                    : isExtra
+                    ? "border-amber-400/60 bg-slate-900/90 shadow-sm shadow-amber-950/30"
+                    : "border-emerald-500/40 bg-slate-900/85"
+                }`}
+              >
+                {/* Hàng trên: Rarity + Badge số lượng giống trong game */}
+                <div className="flex items-center justify-between gap-1">
+                  <span
+                    className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${rarity.badgeClass}`}
+                  >
+                    {rarity.label}
+                  </span>
+                  {qty >= 2 && (
+                    <span className="flex h-6 min-w-[24px] items-center justify-center rounded-full bg-slate-950 border border-amber-400/60 px-1.5 text-xs font-bold text-amber-300">
+                      {qty}
+                    </span>
+                  )}
+                  {qty === 1 && (
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-300">
+                      <Check className="w-3 h-3" />
+                    </span>
+                  )}
+                </div>
+
+                {/* Tên mảnh */}
+                <div className="my-2 text-center">
+                  <p
+                    className={`text-sm font-semibold leading-snug ${
+                      isMissing ? "text-slate-400" : "text-slate-100"
+                    }`}
+                  >
+                    {piece.name}
+                  </p>
+                  <p className="text-[11px] mt-0.5 text-slate-400">
+                    {isMissing
+                      ? "Đang thiếu"
+                      : isExtra
+                      ? `Dư ${qty - 1} mảnh`
+                      : "Đã có"}
+                  </p>
+                </div>
+
+                {/* Hàng dưới: Stepper - / + */}
+                <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-800/80">
+                  <button
+                    type="button"
+                    onClick={(e) => handleStep(e, piece.id, -1, qty)}
+                    className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 disabled:opacity-30"
+                    disabled={qty === 0}
+                    aria-label="Giảm số lượng"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+
+                  <span
+                    className={`flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full ${
+                      isExtra
+                        ? "bg-amber-400/20 text-amber-200"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    <Share2 className="w-3 h-3" />
+                    {isExtra ? "Chia sẻ" : "Chưa dư"}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={(e) => handleStep(e, piece.id, 1, qty)}
+                    className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700"
+                    aria-label="Tăng số lượng"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
