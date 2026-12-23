@@ -427,7 +427,6 @@ export function PuzzleExchangeApp() {
                 matches={matches}
                 profiles={profiles}
                 allInventoryRows={allInventoryRows}
-                myInventory={myInventory}
                 currentUserId={currentUser?.id ?? null}
               />
             )}

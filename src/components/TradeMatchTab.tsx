@@ -19,7 +19,6 @@ interface TradeMatchTabProps {
   matches: TradeMatch[];
   profiles: PlayerProfile[];
   allInventoryRows: InventoryRow[];
-  myInventory: Record<string, number>;
   currentUserId: string | null;
 }
 
@@ -36,7 +35,6 @@ export function TradeMatchTab({
   matches,
   profiles,
   allInventoryRows,
-  myInventory,
   currentUserId,
 }: TradeMatchTabProps) {
   const [mode, setMode] = useState<"smart" | "by-piece" | "community">("smart");
@@ -86,19 +84,17 @@ export function TradeMatchTab({
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }, [allInventoryRows, filterPieceId, profiles, currentUserId]);
 
-  // Tab Cộng đồng: chỉ hiện những người có thể trao đổi ít nhất 1 mảnh với mình
-  // và hiển thị rõ bạn nhận được gì / đưa được gì
-  const communityTradeable = useMemo(() => {
+  // Tab Cộng đồng: hiển thị toàn bộ người chơi (không so sánh với kho của mình)
+  const communityPlayers = useMemo(() => {
     const invByUser = new Map<
       string,
-      { inv: Record<string, number>; lastUpdated: string }
+      { inv: Record<string, number>; hasAnyRow: boolean; lastUpdated: string }
     >();
 
     for (const row of allInventoryRows) {
-      if (row.user_id === currentUserId) continue;
       let entry = invByUser.get(row.user_id);
       if (!entry) {
-        entry = { inv: {}, lastUpdated: row.updated_at };
+        entry = { inv: {}, hasAnyRow: true, lastUpdated: row.updated_at };
         invByUser.set(row.user_id, entry);
       }
       entry.inv[row.piece_id] = row.quantity;
@@ -118,40 +114,32 @@ export function TradeMatchTab({
           (p.display_name ?? "").toLowerCase().includes(q)
         );
       })
-      .map((p): TradeMatch | null => {
+      .map((p) => {
         const data = invByUser.get(p.id);
-        if (!data) return null;
+        const extras: { pieceId: string; extraQty: number }[] = [];
+        const missing: string[] = [];
 
-        const theyCanGiveYou: { pieceId: string; extraQty: number }[] = [];
-        const youCanGiveThem: { pieceId: string; extraQty: number }[] = [];
-
-        for (const piece of ALL_PIECES) {
-          const myQty = myInventory[piece.id] ?? 0;
-          const theirQty = data.inv[piece.id] ?? 0;
-
-          if (myQty === 0 && theirQty >= 2) {
-            theyCanGiveYou.push({ pieceId: piece.id, extraQty: theirQty - 1 });
+        if (data?.hasAnyRow) {
+          for (const piece of ALL_PIECES) {
+            const qty = data.inv[piece.id] ?? 0;
+            if (qty >= 2) {
+              extras.push({ pieceId: piece.id, extraQty: qty - 1 });
+            } else if (qty === 0) {
+              missing.push(piece.id);
+            }
           }
-          if (myQty >= 2 && theirQty === 0) {
-            youCanGiveThem.push({ pieceId: piece.id, extraQty: myQty - 1 });
-          }
-        }
-
-        if (theyCanGiveYou.length === 0 && youCanGiveThem.length === 0) {
-          return null;
         }
 
         return {
-          partner: p,
-          theyCanGiveYou,
-          youCanGiveThem,
-          mutualScore: Math.min(theyCanGiveYou.length, youCanGiveThem.length),
-          lastUpdated: data.lastUpdated,
+          profile: p,
+          extras,
+          missing,
+          hasUpdated: Boolean(data?.hasAnyRow),
+          lastUpdated: data?.lastUpdated ?? p.updated_at,
         };
       })
-      .filter((x): x is TradeMatch => Boolean(x))
       .sort((a, b) => b.lastUpdated.localeCompare(a.lastUpdated));
-  }, [profiles, allInventoryRows, myInventory, currentUserId, communitySearch]);
+  }, [profiles, allInventoryRows, currentUserId, communitySearch]);
 
   const handleCopyText = async (key: string, text: string) => {
     await navigator.clipboard.writeText(text);
@@ -375,7 +363,7 @@ export function TradeMatchTab({
             }`}
           >
             <Users className="w-4 h-4" />
-            Cộng đồng ({communityTradeable.length})
+            Cộng đồng ({communityPlayers.length})
           </button>
         </div>
 
@@ -518,23 +506,135 @@ export function TradeMatchTab({
                 type="text"
                 value={communitySearch}
                 onChange={(e) => setCommunitySearch(e.target.value)}
-                placeholder="Tìm người có thể đổi theo tên hoặc @username Discord..."
+                placeholder="Tìm người chơi theo tên hoặc @username Discord..."
                 className="w-full rounded-xl border border-slate-700 bg-slate-950 pl-9 pr-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
               />
             </div>
             <p className="text-xs text-slate-400">
-              Chỉ hiển thị người có thể trao đổi ít nhất 1 mảnh với bạn.
+              Hiển thị toàn bộ người chơi và các mảnh họ đang dư / thiếu.
             </p>
           </div>
 
-          {communityTradeable.length === 0 ? (
+          {communityPlayers.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-8 text-center text-sm text-slate-400">
-              Hiện chưa có người chơi nào có mảnh phù hợp để trao đổi với bạn.
+              Chưa có người chơi nào phù hợp.
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {communityTradeable.map((match) =>
-                renderMatchCard(match, "community")
+              {communityPlayers.map(
+                ({ profile, extras, missing, hasUpdated, lastUpdated }) => {
+                  const discordUrl = profile.discord_id
+                    ? `https://discord.com/users/${profile.discord_id}`
+                    : null;
+
+                  return (
+                    <div
+                      key={profile.id}
+                      className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          {profile.avatar_url ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={profile.avatar_url}
+                              alt={profile.username}
+                              className="h-9 w-9 rounded-full object-cover border border-slate-700"
+                            />
+                          ) : (
+                            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#5865F2] text-xs font-bold text-white">
+                              {(profile.display_name || profile.username)
+                                .charAt(0)
+                                .toUpperCase()}
+                            </div>
+                          )}
+                          <div>
+                            <p className="text-sm font-bold text-slate-100">
+                              {profile.display_name || profile.username}
+                            </p>
+                            <p className="text-xs text-slate-400">
+                              @{profile.username} • Cập nhật{" "}
+                              {formatRelativeTime(lastUpdated)}
+                            </p>
+                          </div>
+                        </div>
+
+                        {discordUrl && (
+                          <a
+                            href={discordUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex items-center gap-1.5 rounded-xl bg-[#5865F2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#4752C4]"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            Nhắn Discord
+                          </a>
+                        )}
+                      </div>
+
+                      {!hasUpdated ? (
+                        <p className="text-xs text-slate-500 rounded-xl border border-slate-800 bg-slate-950/50 p-2.5">
+                          Người chơi này chưa cập nhật kho mảnh ghép.
+                        </p>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-2.5">
+                            <p className="text-[11px] font-semibold text-amber-300 mb-1.5">
+                              Đang dư ({extras.length}):
+                            </p>
+                            {extras.length > 0 ? (
+                              <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+                                {extras.map((item) => (
+                                  <span
+                                    key={item.pieceId}
+                                    className="rounded-md bg-slate-900 border border-amber-500/30 px-2 py-0.5 text-xs text-slate-200"
+                                  >
+                                    {PIECE_MAP[item.pieceId]?.name ??
+                                      item.pieceId}
+                                    {item.extraQty > 1
+                                      ? ` (x${item.extraQty})`
+                                      : ""}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <p className="text-xs text-slate-500">
+                                Chưa có mảnh dư
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="rounded-xl border border-slate-700/60 bg-slate-950/60 p-2.5">
+                            <p className="text-[11px] font-semibold text-slate-300 mb-1.5">
+                              Đang thiếu ({missing.length}):
+                            </p>
+                            {missing.length > 0 ? (
+                              <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+                                {missing.slice(0, 15).map((pieceId) => (
+                                  <span
+                                    key={pieceId}
+                                    className="rounded-md bg-slate-900 border border-slate-700 px-2 py-0.5 text-xs text-slate-300"
+                                  >
+                                    {PIECE_MAP[pieceId]?.name ?? pieceId}
+                                  </span>
+                                ))}
+                                {missing.length > 15 && (
+                                  <span className="text-xs text-slate-500 px-1">
+                                    +{missing.length - 15} mảnh khác
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <p className="text-xs text-emerald-400">
+                                Đã đủ hết!
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
               )}
             </div>
           )}
