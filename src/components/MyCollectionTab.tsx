@@ -1,20 +1,27 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  Bookmark,
   Check,
   CheckCheck,
   Copy,
   Edit3,
+  FileJson,
   Minus,
   Plus,
   RotateCcw,
   Trash2,
   UserPlus,
   Users,
+  X,
 } from "lucide-react";
 import { PUZZLE_SETS, RARITY_META } from "@/data/puzzles";
 import { buildDiscordSummaryText } from "@/lib/matching";
+import {
+  parseVngEventJson,
+  VNG_BOOKMARKLET_CODE,
+} from "@/lib/vngImport";
 import type { PlayerCharacter } from "@/lib/types";
 
 interface MyCollectionTabProps {
@@ -50,6 +57,17 @@ export function MyCollectionTab({
   const [newCharName, setNewCharName] = useState("");
   const [renamingCharId, setRenamingCharId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
+  const [importJsonText, setImportJsonText] = useState("");
+  const [importError, setImportError] = useState<string | null>(null);
+  const [copiedBookmarklet, setCopiedBookmarklet] = useState(false);
+  const bookmarkRef = useRef<HTMLAnchorElement | null>(null);
+
+  useEffect(() => {
+    if (importOpen && bookmarkRef.current) {
+      bookmarkRef.current.setAttribute("href", VNG_BOOKMARKLET_CODE);
+    }
+  }, [importOpen]);
 
   const activeCharacter =
     characters.find((c) => c.id === activeCharacterId) ?? characters[0] ?? null;
@@ -330,22 +348,40 @@ export function MyCollectionTab({
           </div>
         </div>
 
-        <button
-          onClick={handleCopySummary}
-          className="flex items-center justify-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/15 px-3.5 py-2 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/25 transition-colors"
-        >
-          {copiedSummary ? (
-            <>
-              <Check className="w-4 h-4 text-emerald-400" />
-              Đã copy tóm tắt cho Discord!
-            </>
-          ) : (
-            <>
-              <Copy className="w-4 h-4" />
-              Copy tóm tắt dán lên Discord
-            </>
-          )}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              if (!canEdit) {
+                onRequireLogin();
+                return;
+              }
+              setImportError(null);
+              setImportOpen(true);
+            }}
+            className="flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 transition-colors"
+          >
+            <FileJson className="w-4 h-4" />
+            Import JSON từ Web Event
+          </button>
+
+          <button
+            onClick={handleCopySummary}
+            className="flex items-center justify-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/15 px-3.5 py-2 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/25 transition-colors"
+          >
+            {copiedSummary ? (
+              <>
+                <Check className="w-4 h-4 text-emerald-400" />
+                Đã copy tóm tắt cho Discord!
+              </>
+            ) : (
+              <>
+                <Copy className="w-4 h-4" />
+                Copy tóm tắt dán lên Discord
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Chọn 6 bộ tranh */}
@@ -552,6 +588,130 @@ export function MyCollectionTab({
           })}
         </div>
       </div>
+
+      {/* Modal Import JSON từ Web Event VNG */}
+      {importOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <FileJson className="w-5 h-5 text-emerald-400" />
+                <h3 className="text-base font-bold text-white">
+                  Import nhanh từ JSON Web Event
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImportOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 space-y-2.5 text-xs text-slate-300">
+              <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
+                <strong>Lưu ý:</strong> Tính năng đồng bộ tự động (Bookmarklet
+                / Dán JSON) chỉ thao tác được trên <strong>trình duyệt máy tính (PC)</strong>. Nếu dùng điện thoại, bạn hãy dùng nút <strong>Đủ cả bộ (1)</strong> và gõ số trực tiếp.
+              </p>
+              <p className="font-semibold text-slate-100">
+                Cách 1 — Bookmarklet 1-click (Không cần F12):
+              </p>
+              <p className="text-slate-400">
+                Kéo nút dưới đây lên <strong>thanh Dấu trang (Bookmarks Bar)</strong>{" "}
+                hoặc copy mã để tạo Bookmark. Khi đang ở trang event VNG, chỉ
+                cần bấm Bookmark đó là web tự đồng bộ 80 mảnh!
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  ref={bookmarkRef}
+                  href="#bookmarklet"
+                  onClick={(e) => e.preventDefault()}
+                  draggable
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white cursor-grab active:cursor-grabbing hover:bg-indigo-500"
+                  title="Kéo nút này lên thanh Bookmarks Bar của trình duyệt"
+                >
+                  <Bookmark className="w-3.5 h-3.5" />
+                  Đồng bộ Mảnh NTH
+                </a>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(VNG_BOOKMARKLET_CODE);
+                    setCopiedBookmarklet(true);
+                    setTimeout(() => setCopiedBookmarklet(false), 2000);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+                >
+                  {copiedBookmarklet ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      Đã copy mã Bookmarklet
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      Copy mã Bookmarklet
+                    </>
+                  )}
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-400 pt-1 border-t border-slate-800/80">
+                <strong>Cách 2 — Dán JSON thủ công:</strong> Copy JSON từ tab
+                Network (<code>hoa-quyen</code>) và dán vào ô bên dưới cho nhân
+                vật{" "}
+                <strong className="text-indigo-300">
+                  {activeCharacter?.name ?? "hiện tại"}
+                </strong>
+                .
+              </p>
+            </div>
+
+            <textarea
+              rows={6}
+              value={importJsonText}
+              onChange={(e) => {
+                setImportJsonText(e.target.value);
+                setImportError(null);
+              }}
+              placeholder='Dán toàn bộ JSON { "data": { "campaignId": "tuyet-da-con-lon", ... } } vào đây...'
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-xs font-mono text-slate-100 placeholder:text-slate-600 focus:border-emerald-500 focus:outline-none"
+            />
+
+            {importError && (
+              <p className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                {importError}
+              </p>
+            )}
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setImportOpen(false)}
+                className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-700"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const res = parseVngEventJson(importJsonText);
+                  if (!res.ok) {
+                    setImportError(res.error);
+                    return;
+                  }
+                  onBulkUpdate(res.updates);
+                  setImportJsonText("");
+                  setImportOpen(false);
+                }}
+                className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+              >
+                Điền tự động 80 mảnh
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

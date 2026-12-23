@@ -12,6 +12,10 @@ import {
 } from "@/data/demo";
 import { buildInventoryMap, computeTradeMatches } from "@/lib/matching";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import {
+  parseVngCompactParam,
+  type VngImportResult,
+} from "@/lib/vngImport";
 import type {
   InventoryRow,
   PlayerCharacter,
@@ -69,8 +73,25 @@ export function PuzzleExchangeApp() {
 
   const [loading, setLoading] = useState(supabaseReady);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [pendingVngImport, setPendingVngImport] =
+    useState<VngImportResult | null>(null);
   const [showSetupBanner, setShowSetupBanner] = useState(!supabaseReady);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
+
+  // Kiểm tra ?vng_import=... từ Bookmarklet
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const params = new URLSearchParams(window.location.search);
+      const raw = params.get("vng_import");
+      if (!raw) return;
+      const res = parseVngCompactParam(raw);
+      if (res.ok) {
+        setPendingVngImport(res);
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
 
   // Tải demo inventory từ localStorage nếu ở chế độ Demo
   useEffect(() => {
@@ -541,6 +562,62 @@ export function PuzzleExchangeApp() {
       />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 space-y-5">
+        {pendingVngImport && (
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs sm:text-sm text-emerald-100">
+            <div>
+              <p className="font-bold text-emerald-300">
+                Đã nhận dữ liệu {pendingVngImport.totalMatched} mảnh từ VNG (
+                {pendingVngImport.ownedCount} đã có,{" "}
+                {pendingVngImport.extraCount} mảnh dư)!
+              </p>
+              <p className="text-xs text-slate-300 mt-0.5">
+                {currentUser
+                  ? `Bấm "Lưu vào nhân vật" để cập nhật cho [${
+                      myCharacters.find((c) => c.id === effectiveCharId)
+                        ?.name ?? "Nhân vật hiện tại"
+                    }].`
+                  : "Hãy đăng nhập Discord trước, sau đó bấm Lưu."}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {myCharacters.length > 1 && (
+                <select
+                  value={effectiveCharId ?? ""}
+                  onChange={(e) => setActiveCharacterId(e.target.value)}
+                  className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                >
+                  {myCharacters.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (!currentUser) {
+                    void handleLoginDiscord();
+                    return;
+                  }
+                  void handleBulkUpdateQuantities(pendingVngImport.updates);
+                  setPendingVngImport(null);
+                }}
+                className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
+              >
+                {currentUser ? "Lưu vào nhân vật này" : "Đăng nhập Discord"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingVngImport(null)}
+                className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {saveError && (
           <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
             <span>{saveError}</span>
