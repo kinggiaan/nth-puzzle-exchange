@@ -83,7 +83,7 @@ export function computeTradeMatches(
 }
 
 /**
- * Tạo đoạn text tóm tắt kho để copy dán thẳng lên kênh chat Discord
+ * Tạo đoạn text tóm tắt kho chuẩn Markdown của Discord để copy dán thẳng lên kênh chat
  */
 export function buildDiscordSummaryText(myInventory: Record<string, number>): string {
   const missingLines: string[] = [];
@@ -95,24 +95,32 @@ export function buildDiscordSummaryText(myInventory: Record<string, number>): st
 
     for (const piece of set.pieces) {
       const qty = myInventory[piece.id] ?? 0;
-      if (qty === 0) missingInSet.push(`#${piece.index}`);
-      if (qty >= 2) extraInSet.push(`#${piece.index}(x${qty - 1})`);
+      if (qty === 0) missingInSet.push(`\`${piece.index}\``);
+      if (qty >= 2) {
+        const extra = qty - 1;
+        extraInSet.push(
+          extra > 1 ? `\`${piece.index}\` (x${extra})` : `\`${piece.index}\``
+        );
+      }
     }
 
     if (missingInSet.length > 0) {
-      missingLines.push(`• **${set.name}**: ${missingInSet.join(", ")}`);
+      missingLines.push(`- **${set.name}:** ${missingInSet.join(", ")}`);
     }
     if (extraInSet.length > 0) {
-      extraLines.push(`• **${set.name}**: ${extraInSet.join(", ")}`);
+      extraLines.push(`- **${set.name}:** ${extraInSet.join(", ")}`);
     }
   }
 
   return [
-    "📌 **CẦN TÌM (Thiếu):**",
-    missingLines.length > 0 ? missingLines.join("\n") : "• Đã đủ hết!",
+    "### 🧩 TRAO ĐỔI MẢNH TRANH",
+    "**🔍 ĐANG THIẾU:**",
+    missingLines.length > 0 ? missingLines.join("\n") : "- Đã sưu tầm đủ 6 bộ!",
     "",
-    "🎁 **CÓ THỂ CHIA SẺ (Dư):**",
-    extraLines.length > 0 ? extraLines.join("\n") : "• Chưa có mảnh dư",
+    "**🎁 ĐANG DƯ (Có thể chia sẻ):**",
+    extraLines.length > 0 ? extraLines.join("\n") : "- Chưa có mảnh dư",
+    "",
+    "💬 *Ai khớp kèo thì DM hoặc tag mình gửi link nhé!*",
   ].join("\n");
 }
 
