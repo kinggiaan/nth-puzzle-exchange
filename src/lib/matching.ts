@@ -1,8 +1,13 @@
 import { ALL_PIECES, PIECE_MAP, PUZZLE_SETS } from "@/data/puzzles";
-import type { InventoryRow, PlayerProfile, TradeMatch } from "./types";
+import type {
+  InventoryRow,
+  PlayerCharacter,
+  PlayerProfile,
+  TradeMatch,
+} from "./types";
 
 /**
- * Tạo map piece_id -> quantity cho 1 user
+ * Tạo map piece_id -> quantity cho 1 nhân vật
  */
 export function buildInventoryMap(rows: InventoryRow[]): Record<string, number> {
   const map: Record<string, number> = {};
@@ -13,23 +18,28 @@ export function buildInventoryMap(rows: InventoryRow[]): Record<string, number> 
 }
 
 /**
- * Tìm tất cả đối tác có thể trao đổi với người chơi hiện tại.
- * Ưu tiên kèo 2 chiều (bạn cần họ dư + họ cần bạn dư) lên đầu.
+ * Tìm tất cả nhân vật của người chơi khác có thể trao đổi với nhân vật hiện tại của bạn.
+ * So sánh theo từng nhân vật (character_id).
  */
 export function computeTradeMatches(
   currentUserId: string,
+  currentCharacterId: string,
   myInventory: Record<string, number>,
   profiles: PlayerProfile[],
+  characters: PlayerCharacter[],
   allInventoryRows: InventoryRow[]
 ): TradeMatch[] {
-  const byUser = new Map<string, { inv: Record<string, number>; lastUpdated: string }>();
+  const byCharacter = new Map<
+    string,
+    { inv: Record<string, number>; lastUpdated: string }
+  >();
 
   for (const row of allInventoryRows) {
-    if (row.user_id === currentUserId) continue;
-    let entry = byUser.get(row.user_id);
+    if (row.character_id === currentCharacterId) continue;
+    let entry = byCharacter.get(row.character_id);
     if (!entry) {
       entry = { inv: {}, lastUpdated: row.updated_at };
-      byUser.set(row.user_id, entry);
+      byCharacter.set(row.character_id, entry);
     }
     entry.inv[row.piece_id] = row.quantity;
     if (row.updated_at > entry.lastUpdated) {
@@ -38,10 +48,16 @@ export function computeTradeMatches(
   }
 
   const profileMap = new Map(profiles.map((p) => [p.id, p]));
+  const characterMap = new Map(characters.map((c) => [c.id, c]));
   const matches: TradeMatch[] = [];
 
-  for (const [partnerId, data] of byUser.entries()) {
-    const partner = profileMap.get(partnerId);
+  for (const [partnerCharId, data] of byCharacter.entries()) {
+    const partnerCharacter = characterMap.get(partnerCharId);
+    if (!partnerCharacter) continue;
+    // Không tự ghép với nhân vật khác của chính mình ở tab Ghép kèo
+    if (partnerCharacter.user_id === currentUserId) continue;
+
+    const partner = profileMap.get(partnerCharacter.user_id);
     if (!partner) continue;
 
     const theyCanGiveYou: { pieceId: string; extraQty: number }[] = [];
@@ -64,6 +80,7 @@ export function computeTradeMatches(
     const mutualScore = Math.min(theyCanGiveYou.length, youCanGiveThem.length);
     matches.push({
       partner,
+      partnerCharacter,
       theyCanGiveYou,
       youCanGiveThem,
       mutualScore,
@@ -85,7 +102,10 @@ export function computeTradeMatches(
 /**
  * Tạo đoạn text tóm tắt kho chuẩn Markdown của Discord để copy dán thẳng lên kênh chat
  */
-export function buildDiscordSummaryText(myInventory: Record<string, number>): string {
+export function buildDiscordSummaryText(
+  myInventory: Record<string, number>,
+  characterName?: string
+): string {
   const missingLines: string[] = [];
   const extraLines: string[] = [];
 
@@ -112,8 +132,12 @@ export function buildDiscordSummaryText(myInventory: Record<string, number>): st
     }
   }
 
+  const header = characterName
+    ? `### 🧩 TRAO ĐỔI MẢNH TRANH (${characterName})`
+    : "### 🧩 TRAO ĐỔI MẢNH TRANH";
+
   return [
-    "### 🧩 TRAO ĐỔI MẢNH TRANH",
+    header,
     "**🔍 ĐANG THIẾU:**",
     missingLines.length > 0 ? missingLines.join("\n") : "- Đã sưu tầm đủ 6 bộ!",
     "",
@@ -126,7 +150,6 @@ export function buildDiscordSummaryText(myInventory: Record<string, number>): st
 
 /**
  * Tạo tin nhắn mẫu khi nhắn tin Discord cho đối tác
- * Có thể truyền selectedWantId / selectedGiveId để nhắn xin/đổi đúng 1 mảnh cụ thể.
  */
 export function buildTradeDmTemplate(
   match: TradeMatch,
@@ -134,6 +157,7 @@ export function buildTradeDmTemplate(
   selectedGiveId?: string
 ): string {
   const partnerName = match.partner.display_name || match.partner.username;
+  const charSuffix = ` (nhân vật ${match.partnerCharacter.name})`;
   const wantList = selectedWantId
     ? PIECE_MAP[selectedWantId]?.name ?? selectedWantId
     : match.theyCanGiveYou
@@ -148,10 +172,10 @@ export function buildTradeDmTemplate(
         .join(", ");
 
   if (wantList && giveList) {
-    return `Chào ${partnerName}! Mình đang cần mảnh [${wantList}] bạn dư, và mình có [${giveList}] bạn đang thiếu. Mình đổi link với nhau nhé!`;
+    return `Chào ${partnerName}${charSuffix}! Mình đang cần mảnh [${wantList}] bạn dư, và mình có [${giveList}] bạn đang thiếu. Mình đổi link với nhau nhé!`;
   }
   if (wantList) {
-    return `Chào ${partnerName}! Mình thấy bạn đang dư [${wantList}], bạn có thể chia sẻ cho mình xin 1 link được không?`;
+    return `Chào ${partnerName}${charSuffix}! Mình thấy bạn đang dư [${wantList}], bạn có thể chia sẻ cho mình xin 1 link được không?`;
   }
-  return `Chào ${partnerName}! Mình đang dư [${giveList}] mà thấy bạn thiếu, mình gửi link cho bạn nhé!`;
+  return `Chào ${partnerName}${charSuffix}! Mình đang dư [${giveList}] mà thấy bạn thiếu, mình gửi link cho bạn nhé!`;
 }

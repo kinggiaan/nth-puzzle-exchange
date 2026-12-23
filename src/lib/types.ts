@@ -7,8 +7,17 @@ export interface PlayerProfile {
   updated_at: string;
 }
 
+export interface PlayerCharacter {
+  id: string;
+  user_id: string;
+  name: string;
+  is_default: boolean;
+  created_at: string;
+}
+
 export interface InventoryRow {
   user_id: string;
+  character_id: string;
   piece_id: string;
   quantity: number;
   updated_at: string;
@@ -29,9 +38,10 @@ export interface QuickLinkPublic {
 
 export interface TradeMatch {
   partner: PlayerProfile;
-  /** Những mảnh đối phương đang dư (>=2) mà bạn đang thiếu (0) */
+  partnerCharacter: PlayerCharacter;
+  /** Những mảnh nhân vật của đối phương đang dư (>=2) mà nhân vật hiện tại của bạn đang thiếu (0) */
   theyCanGiveYou: { pieceId: string; extraQty: number }[];
-  /** Những mảnh bạn đang dư (>=2) mà đối phương đang thiếu (0) */
+  /** Những mảnh nhân vật hiện tại của bạn đang dư (>=2) mà nhân vật của đối phương đang thiếu (0) */
   youCanGiveThem: { pieceId: string; extraQty: number }[];
   /** Điểm ghép kèo 2 chiều: số cặp có thể đổi chéo */
   mutualScore: number;

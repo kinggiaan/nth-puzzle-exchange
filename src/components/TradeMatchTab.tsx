@@ -9,15 +9,25 @@ import {
   MessageSquare,
   Search,
   Sparkles,
+  UserCheck,
   Users,
 } from "lucide-react";
 import { ALL_PIECES, PIECE_MAP, PUZZLE_SETS } from "@/data/puzzles";
 import { buildTradeDmTemplate } from "@/lib/matching";
-import type { InventoryRow, PlayerProfile, TradeMatch } from "@/lib/types";
+import type {
+  InventoryRow,
+  PlayerCharacter,
+  PlayerProfile,
+  TradeMatch,
+} from "@/lib/types";
 
 interface TradeMatchTabProps {
   matches: TradeMatch[];
   profiles: PlayerProfile[];
+  characters: PlayerCharacter[];
+  myCharacters: PlayerCharacter[];
+  activeCharacterId: string | null;
+  onSelectCharacter: (charId: string) => void;
   allInventoryRows: InventoryRow[];
   currentUserId: string | null;
 }
@@ -34,6 +44,10 @@ function formatRelativeTime(iso: string): string {
 export function TradeMatchTab({
   matches,
   profiles,
+  characters,
+  myCharacters,
+  activeCharacterId,
+  onSelectCharacter,
   allInventoryRows,
   currentUserId,
 }: TradeMatchTabProps) {
@@ -44,10 +58,10 @@ export function TradeMatchTab({
   );
   const [communitySearch, setCommunitySearch] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [selectedWantByPartner, setSelectedWantByPartner] = useState<
+  const [selectedWantByCard, setSelectedWantByCard] = useState<
     Record<string, string>
   >({});
-  const [selectedGiveByPartner, setSelectedGiveByPartner] = useState<
+  const [selectedGiveByCard, setSelectedGiveByCard] = useState<
     Record<string, string>
   >({});
 
@@ -62,9 +76,10 @@ export function TradeMatchTab({
     }
   };
 
-  // Danh sách người đang dư mảnh được chọn trong tab "Tìm theo mảnh"
+  // Danh sách nhân vật đang dư mảnh được chọn trong tab "Tìm theo mảnh"
   const pieceHolders = useMemo(() => {
     const profileMap = new Map(profiles.map((p) => [p.id, p]));
+    const charMap = new Map(characters.map((c) => [c.id, c]));
     return allInventoryRows
       .filter(
         (r) =>
@@ -74,28 +89,36 @@ export function TradeMatchTab({
       )
       .map((r) => ({
         profile: profileMap.get(r.user_id),
+        character: charMap.get(r.character_id),
         extraQty: r.quantity - 1,
         updatedAt: r.updated_at,
       }))
       .filter(
-        (x): x is { profile: PlayerProfile; extraQty: number; updatedAt: string } =>
-          Boolean(x.profile)
+        (
+          x
+        ): x is {
+          profile: PlayerProfile;
+          character: PlayerCharacter;
+          extraQty: number;
+          updatedAt: string;
+        } => Boolean(x.profile && x.character)
       )
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  }, [allInventoryRows, filterPieceId, profiles, currentUserId]);
+  }, [allInventoryRows, filterPieceId, profiles, characters, currentUserId]);
 
-  // Tab Cộng đồng: hiển thị toàn bộ người chơi (không so sánh với kho của mình)
-  const communityPlayers = useMemo(() => {
-    const invByUser = new Map<
+  // Tab Cộng đồng: hiển thị từng nhân vật của các người chơi khác (không lọc so sánh)
+  const communityCharacters = useMemo(() => {
+    const profileMap = new Map(profiles.map((p) => [p.id, p]));
+    const invByChar = new Map<
       string,
       { inv: Record<string, number>; hasAnyRow: boolean; lastUpdated: string }
     >();
 
     for (const row of allInventoryRows) {
-      let entry = invByUser.get(row.user_id);
+      let entry = invByChar.get(row.character_id);
       if (!entry) {
         entry = { inv: {}, hasAnyRow: true, lastUpdated: row.updated_at };
-        invByUser.set(row.user_id, entry);
+        invByChar.set(row.character_id, entry);
       }
       entry.inv[row.piece_id] = row.quantity;
       if (row.updated_at > entry.lastUpdated) {
@@ -105,17 +128,21 @@ export function TradeMatchTab({
 
     const q = communitySearch.trim().toLowerCase();
 
-    return profiles
-      .filter((p) => p.id !== currentUserId)
-      .filter((p) => {
-        if (!q) return true;
-        return (
-          p.username.toLowerCase().includes(q) ||
-          (p.display_name ?? "").toLowerCase().includes(q)
-        );
-      })
-      .map((p) => {
-        const data = invByUser.get(p.id);
+    return characters
+      .filter((c) => c.user_id !== currentUserId)
+      .map((char) => {
+        const profile = profileMap.get(char.user_id);
+        if (!profile) return null;
+
+        if (q) {
+          const matchDiscord =
+            profile.username.toLowerCase().includes(q) ||
+            (profile.display_name ?? "").toLowerCase().includes(q);
+          const matchChar = char.name.toLowerCase().includes(q);
+          if (!matchDiscord && !matchChar) return null;
+        }
+
+        const data = invByChar.get(char.id);
         const extras: { pieceId: string; extraQty: number }[] = [];
         const missing: string[] = [];
 
@@ -131,15 +158,17 @@ export function TradeMatchTab({
         }
 
         return {
-          profile: p,
+          profile,
+          character: char,
           extras,
           missing,
           hasUpdated: Boolean(data?.hasAnyRow),
-          lastUpdated: data?.lastUpdated ?? p.updated_at,
+          lastUpdated: data?.lastUpdated ?? char.created_at,
         };
       })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x))
       .sort((a, b) => b.lastUpdated.localeCompare(a.lastUpdated));
-  }, [profiles, allInventoryRows, currentUserId, communitySearch]);
+  }, [profiles, characters, allInventoryRows, currentUserId, communitySearch]);
 
   const handleCopyText = async (key: string, text: string) => {
     await navigator.clipboard.writeText(text);
@@ -147,245 +176,277 @@ export function TradeMatchTab({
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const renderMatchCard = (match: TradeMatch, keyPrefix: string) => {
-    const isMutual = match.mutualScore > 0;
-    const discordUrl = match.partner.discord_id
-      ? `https://discord.com/users/${match.partner.discord_id}`
-      : null;
-    const selectedWant = selectedWantByPartner[match.partner.id];
-    const selectedGive = selectedGiveByPartner[match.partner.id];
-    const dmTemplate = buildTradeDmTemplate(match, selectedWant, selectedGive);
-
-    return (
-      <div
-        key={`${keyPrefix}-${match.partner.id}`}
-        className={`flex flex-col justify-between rounded-2xl border p-4 transition-colors ${
-          isMutual
-            ? "border-indigo-500/50 bg-slate-900/90 shadow-md shadow-indigo-950/20"
-            : "border-slate-800 bg-slate-900/60"
-        }`}
-      >
-        <div>
-          {/* Header đối tác */}
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              {match.partner.avatar_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={match.partner.avatar_url}
-                  alt={match.partner.username}
-                  className="h-10 w-10 rounded-full object-cover border border-slate-700"
-                />
-              ) : (
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#5865F2] text-sm font-bold text-white">
-                  {(match.partner.display_name || match.partner.username)
-                    .charAt(0)
-                    .toUpperCase()}
-                </div>
-              )}
-              <div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <p className="text-sm font-bold text-slate-100">
-                    {match.partner.display_name || match.partner.username}
-                  </p>
-                  {isMutual && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-                      <ArrowLeftRight className="w-3 h-3" />
-                      Khớp 2 chiều
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-slate-400">
-                  @{match.partner.username} • Cập nhật{" "}
-                  {formatRelativeTime(match.lastUpdated)}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Chi tiết mảnh đổi (bấm vào mảnh để chọn đúng 1 mảnh muốn nhắn) */}
-          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-2.5">
-              <p className="text-[11px] font-semibold text-emerald-300 mb-1.5">
-                Họ dư - Bạn nhận được:
-              </p>
-              {match.theyCanGiveYou.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {match.theyCanGiveYou.map((item) => {
-                    const isPicked = selectedWant === item.pieceId;
-                    return (
-                      <button
-                        type="button"
-                        key={item.pieceId}
-                        onClick={() =>
-                          setSelectedWantByPartner((prev) => ({
-                            ...prev,
-                            [match.partner.id]: isPicked ? "" : item.pieceId,
-                          }))
-                        }
-                        className={`rounded-md border px-2 py-0.5 text-xs transition-colors ${
-                          isPicked
-                            ? "bg-emerald-500/25 border-emerald-400 text-emerald-100 font-semibold"
-                            : "bg-slate-900 border-emerald-500/30 text-slate-200 hover:border-emerald-400/70"
-                        }`}
-                      >
-                        {PIECE_MAP[item.pieceId]?.name ?? item.pieceId}
-                        {item.extraQty > 1 ? ` (x${item.extraQty})` : ""}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="text-xs text-slate-500">Không có</p>
-              )}
-            </div>
-
-            <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-2.5">
-              <p className="text-[11px] font-semibold text-amber-300 mb-1.5">
-                Bạn dư - Có thể đưa họ:
-              </p>
-              {match.youCanGiveThem.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {match.youCanGiveThem.map((item) => {
-                    const isPicked = selectedGive === item.pieceId;
-                    return (
-                      <button
-                        type="button"
-                        key={item.pieceId}
-                        onClick={() =>
-                          setSelectedGiveByPartner((prev) => ({
-                            ...prev,
-                            [match.partner.id]: isPicked ? "" : item.pieceId,
-                          }))
-                        }
-                        className={`rounded-md border px-2 py-0.5 text-xs transition-colors ${
-                          isPicked
-                            ? "bg-amber-500/25 border-amber-400 text-amber-100 font-semibold"
-                            : "bg-slate-900 border-amber-500/30 text-slate-200 hover:border-amber-400/70"
-                        }`}
-                      >
-                        {PIECE_MAP[item.pieceId]?.name ?? item.pieceId}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="text-xs text-slate-500">Không có</p>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Hành động */}
-        <div className="mt-4 flex flex-wrap items-center gap-2 pt-3 border-t border-slate-800/80">
-          {discordUrl ? (
-            <a
-              href={discordUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center gap-1.5 rounded-xl bg-[#5865F2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#4752C4] transition-colors"
-            >
-              <MessageSquare className="w-3.5 h-3.5" />
-              Nhắn Discord
-              <ExternalLink className="w-3 h-3 opacity-80" />
-            </a>
-          ) : (
-            <button
-              onClick={() =>
-                handleCopyText(
-                  `user-${match.partner.id}`,
-                  `@${match.partner.username}`
-                )
-              }
-              className="flex items-center gap-1.5 rounded-xl bg-[#5865F2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#4752C4]"
-            >
-              <Copy className="w-3.5 h-3.5" />
-              Copy @{match.partner.username}
-            </button>
-          )}
-
-          <button
-            onClick={() =>
-              handleCopyText(`dm-${keyPrefix}-${match.partner.id}`, dmTemplate)
-            }
-            className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
-          >
-            {copiedId === `dm-${keyPrefix}-${match.partner.id}` ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                Đã copy lời nhắn
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5" />
-                Copy tin nhắn mẫu
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-    );
-  };
-
   return (
     <div className="space-y-5">
-      {/* Thanh chuyển chế độ tìm kiếm */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => setMode("smart")}
-            className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors ${
-              mode === "smart"
-                ? "bg-indigo-600 text-white"
-                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-            }`}
-          >
-            <Sparkles className="w-4 h-4" />
-            Ghép kèo thông minh ({matches.length})
-          </button>
-          <button
-            onClick={() => setMode("by-piece")}
-            className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors ${
-              mode === "by-piece"
-                ? "bg-indigo-600 text-white"
-                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-            }`}
-          >
-            <Search className="w-4 h-4" />
-            Tìm theo mảnh
-          </button>
-          <button
-            onClick={() => setMode("community")}
-            className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors ${
-              mode === "community"
-                ? "bg-indigo-600 text-white"
-                : "bg-slate-800 text-slate-300 hover:bg-slate-700"
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            Cộng đồng ({communityPlayers.length})
-          </button>
-        </div>
+      {/* Thanh chuyển chế độ + chọn nhân vật đang so sánh */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => setMode("smart")}
+              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors ${
+                mode === "smart"
+                  ? "bg-indigo-600 text-white"
+                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+            >
+              <Sparkles className="w-4 h-4" />
+              Ghép kèo thông minh ({matches.length})
+            </button>
+            <button
+              onClick={() => setMode("by-piece")}
+              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors ${
+                mode === "by-piece"
+                  ? "bg-indigo-600 text-white"
+                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+            >
+              <Search className="w-4 h-4" />
+              Tìm theo mảnh
+            </button>
+            <button
+              onClick={() => setMode("community")}
+              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold transition-colors ${
+                mode === "community"
+                  ? "bg-indigo-600 text-white"
+                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+            >
+              <Users className="w-4 h-4" />
+              Cộng đồng ({communityCharacters.length})
+            </button>
+          </div>
 
-        <p className="text-xs text-slate-400">
-          Bấm vào tên mảnh để chọn đúng 1 mảnh khi copy tin nhắn mẫu.
-        </p>
+          {myCharacters.length > 0 && mode === "smart" && (
+            <div className="flex items-center gap-2">
+              <span className="flex items-center gap-1 text-xs text-slate-400 shrink-0">
+                <UserCheck className="w-3.5 h-3.5 text-indigo-400" />
+                So sánh cho:
+              </span>
+              <select
+                value={activeCharacterId ?? myCharacters[0].id}
+                onChange={(e) => onSelectCharacter(e.target.value)}
+                className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-semibold text-slate-100 focus:border-indigo-500 focus:outline-none"
+              >
+                {myCharacters.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
       </div>
 
       {mode === "smart" &&
         (matches.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-10 text-center">
             <p className="text-sm font-medium text-slate-300">
-              Hiện chưa có kèo nào khớp với kho của bạn.
+              Hiện chưa có nhân vật nào khớp kèo với nhân vật bạn đang chọn.
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Hãy cập nhật các mảnh đang thiếu và đang dư ở tab &quot;Kho của
-              tôi&quot; để hệ thống tự động ghép cặp.
+              Bạn có thể chuyển sang nhân vật khác ở góc trên, hoặc cập nhật
+              thêm mảnh ở tab &quot;Kho của tôi&quot;.
             </p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {matches.map((match) => renderMatchCard(match, "smart"))}
+            {matches.map((match) => {
+              const cardKey = match.partnerCharacter.id;
+              const isMutual = match.mutualScore > 0;
+              const discordUrl = match.partner.discord_id
+                ? `https://discord.com/users/${match.partner.discord_id}`
+                : null;
+              const selectedWant = selectedWantByCard[cardKey];
+              const selectedGive = selectedGiveByCard[cardKey];
+              const dmTemplate = buildTradeDmTemplate(
+                match,
+                selectedWant,
+                selectedGive
+              );
+
+              return (
+                <div
+                  key={cardKey}
+                  className={`flex flex-col justify-between rounded-2xl border p-4 transition-colors ${
+                    isMutual
+                      ? "border-indigo-500/50 bg-slate-900/90 shadow-md shadow-indigo-950/20"
+                      : "border-slate-800 bg-slate-900/60"
+                  }`}
+                >
+                  <div>
+                    {/* Header đối tác + nhân vật */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        {match.partner.avatar_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={match.partner.avatar_url}
+                            alt={match.partner.username}
+                            className="h-10 w-10 rounded-full object-cover border border-slate-700"
+                          />
+                        ) : (
+                          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#5865F2] text-sm font-bold text-white">
+                            {(
+                              match.partner.display_name ||
+                              match.partner.username
+                            )
+                              .charAt(0)
+                              .toUpperCase()}
+                          </div>
+                        )}
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="text-sm font-bold text-slate-100">
+                              {match.partner.display_name ||
+                                match.partner.username}
+                            </p>
+                            <span className="rounded-full bg-indigo-500/20 border border-indigo-400/30 px-2 py-0.5 text-[10px] font-semibold text-indigo-200">
+                              NV: {match.partnerCharacter.name}
+                            </span>
+                            {isMutual && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                                <ArrowLeftRight className="w-3 h-3" />
+                                Khớp 2 chiều
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-400">
+                            @{match.partner.username} • Cập nhật{" "}
+                            {formatRelativeTime(match.lastUpdated)}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Chi tiết mảnh đổi */}
+                    <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-2.5">
+                        <p className="text-[11px] font-semibold text-emerald-300 mb-1.5">
+                          Họ dư (Bấm để chọn mảnh muốn xin):
+                        </p>
+                        {match.theyCanGiveYou.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {match.theyCanGiveYou.map((item) => {
+                              const isPicked = selectedWant === item.pieceId;
+                              return (
+                                <button
+                                  type="button"
+                                  key={item.pieceId}
+                                  onClick={() =>
+                                    setSelectedWantByCard((prev) => ({
+                                      ...prev,
+                                      [cardKey]: isPicked ? "" : item.pieceId,
+                                    }))
+                                  }
+                                  className={`rounded-md border px-2 py-0.5 text-xs transition-colors ${
+                                    isPicked
+                                      ? "bg-emerald-500/25 border-emerald-400 text-emerald-100 font-semibold"
+                                      : "bg-slate-900 border-emerald-500/30 text-slate-200 hover:border-emerald-400/70"
+                                  }`}
+                                >
+                                  {PIECE_MAP[item.pieceId]?.name ??
+                                    item.pieceId}
+                                  {item.extraQty > 1
+                                    ? ` (x${item.extraQty})`
+                                    : ""}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-slate-500">Không có</p>
+                        )}
+                      </div>
+
+                      <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-2.5">
+                        <p className="text-[11px] font-semibold text-amber-300 mb-1.5">
+                          Bạn dư (Bấm để chọn mảnh đổi lại):
+                        </p>
+                        {match.youCanGiveThem.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {match.youCanGiveThem.map((item) => {
+                              const isPicked = selectedGive === item.pieceId;
+                              return (
+                                <button
+                                  type="button"
+                                  key={item.pieceId}
+                                  onClick={() =>
+                                    setSelectedGiveByCard((prev) => ({
+                                      ...prev,
+                                      [cardKey]: isPicked ? "" : item.pieceId,
+                                    }))
+                                  }
+                                  className={`rounded-md border px-2 py-0.5 text-xs transition-colors ${
+                                    isPicked
+                                      ? "bg-amber-500/25 border-amber-400 text-amber-100 font-semibold"
+                                      : "bg-slate-900 border-amber-500/30 text-slate-200 hover:border-amber-400/70"
+                                  }`}
+                                >
+                                  {PIECE_MAP[item.pieceId]?.name ??
+                                    item.pieceId}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-slate-500">Không có</p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Hành động */}
+                  <div className="mt-4 flex flex-wrap items-center gap-2 pt-3 border-t border-slate-800/80">
+                    {discordUrl ? (
+                      <a
+                        href={discordUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center gap-1.5 rounded-xl bg-[#5865F2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#4752C4] transition-colors"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        Nhắn Discord
+                        <ExternalLink className="w-3 h-3 opacity-80" />
+                      </a>
+                    ) : (
+                      <button
+                        onClick={() =>
+                          handleCopyText(
+                            `user-${cardKey}`,
+                            `@${match.partner.username}`
+                          )
+                        }
+                        className="flex items-center gap-1.5 rounded-xl bg-[#5865F2] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#4752C4]"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        Copy @{match.partner.username}
+                      </button>
+                    )}
+
+                    <button
+                      onClick={() =>
+                        handleCopyText(`dm-${cardKey}`, dmTemplate)
+                      }
+                      className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                    >
+                      {copiedId === `dm-${cardKey}` ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          Đã copy lời nhắn
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          Copy tin nhắn mẫu
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         ))}
 
@@ -429,7 +490,7 @@ export function TradeMatchTab({
 
           {pieceHolders.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-8 text-center text-sm text-slate-400">
-              Hiện chưa có ai đánh dấu dư mảnh{" "}
+              Hiện chưa có nhân vật nào đánh dấu dư mảnh{" "}
               <strong className="text-slate-200">
                 {PIECE_MAP[filterPieceId]?.name}
               </strong>
@@ -437,21 +498,24 @@ export function TradeMatchTab({
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {pieceHolders.map(({ profile, extraQty, updatedAt }) => {
+              {pieceHolders.map(({ profile, character, extraQty, updatedAt }) => {
                 const discordUrl = profile.discord_id
                   ? `https://discord.com/users/${profile.discord_id}`
                   : null;
                 return (
                   <div
-                    key={profile.id}
+                    key={character.id}
                     className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/80 p-4"
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-start justify-between gap-2">
                       <div>
                         <p className="text-sm font-bold text-slate-100">
                           {profile.display_name || profile.username}
                         </p>
-                        <p className="text-xs text-slate-400">
+                        <p className="text-xs text-indigo-300 font-medium">
+                          NV: {character.name}
+                        </p>
+                        <p className="text-[11px] text-slate-400">
                           @{profile.username} • {formatRelativeTime(updatedAt)}
                         </p>
                       </div>
@@ -475,13 +539,13 @@ export function TradeMatchTab({
                       <button
                         onClick={() =>
                           handleCopyText(
-                            `holder-${profile.id}`,
-                            `Chào ${profile.display_name || profile.username}! Mình thấy bạn đang dư mảnh ${PIECE_MAP[filterPieceId]?.name}, bạn có thể chia sẻ hoặc đổi với mình được không?`
+                            `holder-${character.id}`,
+                            `Chào ${profile.display_name || profile.username} (nhân vật ${character.name})! Mình thấy bạn đang dư mảnh ${PIECE_MAP[filterPieceId]?.name}, bạn có thể chia sẻ hoặc đổi với mình được không?`
                           )
                         }
                         className="flex items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs text-slate-200 hover:bg-slate-700"
                       >
-                        {copiedId === `holder-${profile.id}` ? (
+                        {copiedId === `holder-${character.id}` ? (
                           <Check className="w-3.5 h-3.5 text-emerald-400" />
                         ) : (
                           <Copy className="w-3.5 h-3.5" />
@@ -506,30 +570,37 @@ export function TradeMatchTab({
                 type="text"
                 value={communitySearch}
                 onChange={(e) => setCommunitySearch(e.target.value)}
-                placeholder="Tìm người chơi theo tên hoặc @username Discord..."
+                placeholder="Tìm theo tên Discord hoặc tên nhân vật..."
                 className="w-full rounded-xl border border-slate-700 bg-slate-950 pl-9 pr-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
               />
             </div>
             <p className="text-xs text-slate-400">
-              Hiển thị toàn bộ người chơi và các mảnh họ đang dư / thiếu.
+              Hiển thị theo từng nhân vật của người chơi khác.
             </p>
           </div>
 
-          {communityPlayers.length === 0 ? (
+          {communityCharacters.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-8 text-center text-sm text-slate-400">
-              Chưa có người chơi nào phù hợp.
+              Chưa có nhân vật nào phù hợp.
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {communityPlayers.map(
-                ({ profile, extras, missing, hasUpdated, lastUpdated }) => {
+              {communityCharacters.map(
+                ({
+                  profile,
+                  character,
+                  extras,
+                  missing,
+                  hasUpdated,
+                  lastUpdated,
+                }) => {
                   const discordUrl = profile.discord_id
                     ? `https://discord.com/users/${profile.discord_id}`
                     : null;
 
                   return (
                     <div
-                      key={profile.id}
+                      key={character.id}
                       className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/80 p-4 space-y-3"
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -549,9 +620,14 @@ export function TradeMatchTab({
                             </div>
                           )}
                           <div>
-                            <p className="text-sm font-bold text-slate-100">
-                              {profile.display_name || profile.username}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="text-sm font-bold text-slate-100">
+                                {profile.display_name || profile.username}
+                              </p>
+                              <span className="rounded-full bg-indigo-500/20 border border-indigo-400/30 px-2 py-0.5 text-[10px] font-semibold text-indigo-200">
+                                NV: {character.name}
+                              </span>
+                            </div>
                             <p className="text-xs text-slate-400">
                               @{profile.username} • Cập nhật{" "}
                               {formatRelativeTime(lastUpdated)}
@@ -574,7 +650,7 @@ export function TradeMatchTab({
 
                       {!hasUpdated ? (
                         <p className="text-xs text-slate-500 rounded-xl border border-slate-800 bg-slate-950/50 p-2.5">
-                          Người chơi này chưa cập nhật kho mảnh ghép.
+                          Nhân vật này chưa cập nhật kho mảnh ghép.
                         </p>
                       ) : (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

@@ -1,11 +1,29 @@
 "use client";
 
 import { useState } from "react";
-import { Check, CheckCheck, Copy, Minus, Plus, RotateCcw } from "lucide-react";
+import {
+  Check,
+  CheckCheck,
+  Copy,
+  Edit3,
+  Minus,
+  Plus,
+  RotateCcw,
+  Trash2,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import { PUZZLE_SETS, RARITY_META } from "@/data/puzzles";
 import { buildDiscordSummaryText } from "@/lib/matching";
+import type { PlayerCharacter } from "@/lib/types";
 
 interface MyCollectionTabProps {
+  characters: PlayerCharacter[];
+  activeCharacterId: string | null;
+  onSelectCharacter: (charId: string) => void;
+  onCreateCharacter: (name: string) => Promise<void>;
+  onRenameCharacter: (charId: string, name: string) => Promise<void>;
+  onDeleteCharacter: (charId: string) => Promise<void>;
   inventory: Record<string, number>;
   onUpdateQuantity: (pieceId: string, newQuantity: number) => void;
   onBulkUpdate: (updates: Record<string, number>) => void;
@@ -14,6 +32,12 @@ interface MyCollectionTabProps {
 }
 
 export function MyCollectionTab({
+  characters,
+  activeCharacterId,
+  onSelectCharacter,
+  onCreateCharacter,
+  onRenameCharacter,
+  onDeleteCharacter,
   inventory,
   onUpdateQuantity,
   onBulkUpdate,
@@ -22,6 +46,13 @@ export function MyCollectionTab({
 }: MyCollectionTabProps) {
   const [selectedSetId, setSelectedSetId] = useState<string>(PUZZLE_SETS[0].id);
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [addingChar, setAddingChar] = useState(false);
+  const [newCharName, setNewCharName] = useState("");
+  const [renamingCharId, setRenamingCharId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+
+  const activeCharacter =
+    characters.find((c) => c.id === activeCharacterId) ?? characters[0] ?? null;
 
   const activeSet =
     PUZZLE_SETS.find((s) => s.id === selectedSetId) ?? PUZZLE_SETS[0];
@@ -44,10 +75,33 @@ export function MyCollectionTab({
   }, 0);
 
   const handleCopySummary = async () => {
-    const text = buildDiscordSummaryText(inventory);
+    const text = buildDiscordSummaryText(inventory, activeCharacter?.name);
     await navigator.clipboard.writeText(text);
     setCopiedSummary(true);
     setTimeout(() => setCopiedSummary(false), 2000);
+  };
+
+  const handleAddCharSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canEdit) {
+      onRequireLogin();
+      return;
+    }
+    const trimmed = newCharName.trim();
+    if (!trimmed) return;
+    await onCreateCharacter(trimmed);
+    setNewCharName("");
+    setAddingChar(false);
+  };
+
+  const handleRenameSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renamingCharId) return;
+    const trimmed = renameValue.trim();
+    if (!trimmed) return;
+    await onRenameCharacter(renamingCharId, trimmed);
+    setRenamingCharId(null);
+    setRenameValue("");
   };
 
   const handleCardClick = (pieceId: string, currentQty: number) => {
@@ -109,6 +163,147 @@ export function MyCollectionTab({
 
   return (
     <div className="space-y-5">
+      {/* Thanh chọn & quản lý nhiều nhân vật */}
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
+            <Users className="w-4 h-4 text-indigo-400" />
+            <span>Nhân vật của bạn ({characters.length}):</span>
+          </div>
+          {canEdit && !addingChar && (
+            <button
+              type="button"
+              onClick={() => setAddingChar(true)}
+              className="flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/25"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              Thêm nhân vật / Acc phụ
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {characters.map((char) => {
+            const isSelected = char.id === activeCharacter?.id;
+            if (renamingCharId === char.id) {
+              return (
+                <form
+                  key={char.id}
+                  onSubmit={handleRenameSubmit}
+                  className="flex items-center gap-1.5"
+                >
+                  <input
+                    type="text"
+                    value={renameValue}
+                    onChange={(e) => setRenameValue(e.target.value)}
+                    autoFocus
+                    className="rounded-lg border border-indigo-500 bg-slate-950 px-2.5 py-1 text-xs text-white focus:outline-none"
+                    placeholder="Tên nhân vật..."
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white"
+                  >
+                    Lưu
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRenamingCharId(null)}
+                    className="rounded-lg bg-slate-800 px-2 py-1 text-xs text-slate-300"
+                  >
+                    Hủy
+                  </button>
+                </form>
+              );
+            }
+
+            return (
+              <div
+                key={char.id}
+                className={`flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  isSelected
+                    ? "border-indigo-500 bg-indigo-600 text-white"
+                    : "border-slate-700 bg-slate-950/70 text-slate-300 hover:border-slate-600"
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelectCharacter(char.id)}
+                  className="text-left"
+                >
+                  {char.name}
+                </button>
+                {isSelected && canEdit && (
+                  <div className="flex items-center gap-1 ml-1 pl-1.5 border-l border-white/20">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRenamingCharId(char.id);
+                        setRenameValue(char.name);
+                      }}
+                      title="Đổi tên nhân vật"
+                      className="p-0.5 hover:text-indigo-200"
+                    >
+                      <Edit3 className="w-3 h-3" />
+                    </button>
+                    {characters.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `Xóa nhân vật "${char.name}" và toàn bộ mảnh đã lưu của nhân vật này?`
+                            )
+                          ) {
+                            void onDeleteCharacter(char.id);
+                          }
+                        }}
+                        title="Xóa nhân vật"
+                        className="p-0.5 hover:text-rose-200"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          {addingChar && (
+            <form
+              onSubmit={handleAddCharSubmit}
+              className="flex items-center gap-1.5"
+            >
+              <input
+                type="text"
+                value={newCharName}
+                onChange={(e) => setNewCharName(e.target.value)}
+                autoFocus
+                placeholder="VD: Acc phụ 2, Thiên Âm..."
+                className="rounded-lg border border-indigo-500 bg-slate-950 px-2.5 py-1 text-xs text-white focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-500"
+              >
+                Tạo
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAddingChar(false);
+                  setNewCharName("");
+                }}
+                className="rounded-lg bg-slate-800 px-2 py-1 text-xs text-slate-300"
+              >
+                Hủy
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+
       {/* Thanh tổng quan + nút copy Discord */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
         <div className="flex flex-wrap items-center gap-4 text-sm">

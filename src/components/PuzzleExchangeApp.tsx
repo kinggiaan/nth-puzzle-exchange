@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Info, X } from "lucide-react";
 import {
-  DEMO_INITIAL_MY_INVENTORY,
+  DEMO_CHARACTERS,
+  DEMO_INITIAL_MY_INVENTORIES,
   DEMO_ME,
   DEMO_OTHER_INVENTORIES,
   DEMO_PROFILES,
@@ -11,13 +12,18 @@ import {
 } from "@/data/demo";
 import { buildInventoryMap, computeTradeMatches } from "@/lib/matching";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
-import type { InventoryRow, PlayerProfile, QuickLinkPublic } from "@/lib/types";
+import type {
+  InventoryRow,
+  PlayerCharacter,
+  PlayerProfile,
+  QuickLinkPublic,
+} from "@/lib/types";
 import { MyCollectionTab } from "./MyCollectionTab";
 import { type MainTab, Navbar } from "./Navbar";
 import { QuickLinksTab } from "./QuickLinksTab";
 import { TradeMatchTab } from "./TradeMatchTab";
 
-const DEMO_STORAGE_KEY = "nth_event_demo_inventory_v1";
+const DEMO_STORAGE_KEY = "nth_event_demo_inventories_v2";
 
 export function PuzzleExchangeApp() {
   const supabaseReady = isSupabaseConfigured();
@@ -29,12 +35,29 @@ export function PuzzleExchangeApp() {
   const [profiles, setProfiles] = useState<PlayerProfile[]>(
     supabaseReady ? [] : DEMO_PROFILES
   );
+  const [characters, setCharacters] = useState<PlayerCharacter[]>(
+    supabaseReady ? [] : DEMO_CHARACTERS
+  );
+  const [activeCharacterId, setActiveCharacterId] = useState<string | null>(
+    supabaseReady ? null : DEMO_CHARACTERS[0].id
+  );
   const [allInventoryRows, setAllInventoryRows] = useState<InventoryRow[]>(
-    supabaseReady ? [] : DEMO_OTHER_INVENTORIES
+    supabaseReady
+      ? []
+      : [...DEMO_INITIAL_MY_INVENTORIES, ...DEMO_OTHER_INVENTORIES]
   );
-  const [myInventory, setMyInventory] = useState<Record<string, number>>(
-    supabaseReady ? {} : DEMO_INITIAL_MY_INVENTORY
-  );
+  const [myInventoriesByChar, setMyInventoriesByChar] = useState<
+    Record<string, Record<string, number>>
+  >(() => {
+    if (supabaseReady) return {};
+    const map: Record<string, Record<string, number>> = {};
+    for (const row of DEMO_INITIAL_MY_INVENTORIES) {
+      if (!map[row.character_id]) map[row.character_id] = {};
+      map[row.character_id][row.piece_id] = row.quantity;
+    }
+    return map;
+  });
+
   const [quickLinks, setQuickLinks] = useState<QuickLinkPublic[]>(
     supabaseReady ? [] : DEMO_QUICK_LINKS
   );
@@ -56,7 +79,7 @@ export function PuzzleExchangeApp() {
       try {
         const raw = localStorage.getItem(DEMO_STORAGE_KEY);
         if (raw) {
-          setMyInventory(JSON.parse(raw));
+          setMyInventoriesByChar(JSON.parse(raw));
         }
       } catch {
         // Bỏ qua lỗi parse localStorage
@@ -70,24 +93,26 @@ export function PuzzleExchangeApp() {
       if (!supabaseReady) return;
       const supabase = createClient();
 
-      const [userRes, profilesRes, invRes, linksRes] = await Promise.all([
-        supabase.auth.getUser(),
-        supabase.from("profiles").select("*"),
-        supabase.from("user_inventory").select("*"),
-        supabase
-          .from("quick_links_public")
-          .select("*")
-          .order("created_at", { ascending: false })
-          .limit(50),
-      ]);
+      const [userRes, profilesRes, charsRes, invRes, linksRes] =
+        await Promise.all([
+          supabase.auth.getUser(),
+          supabase.from("profiles").select("*"),
+          supabase
+            .from("characters")
+            .select("*")
+            .order("created_at", { ascending: true }),
+          supabase.from("user_inventory").select("*"),
+          supabase
+            .from("quick_links_public")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .limit(50),
+        ]);
 
       const authUser = userRes.data.user;
       const profileList = (profilesRes.data ?? []) as PlayerProfile[];
+      let charList = (charsRes.data ?? []) as PlayerCharacter[];
       const invRows = (invRes.data ?? []) as InventoryRow[];
-
-      setProfiles(profileList);
-      setAllInventoryRows(invRows);
-      setQuickLinks((linksRes.data ?? []) as QuickLinkPublic[]);
 
       if (authUser) {
         let me = profileList.find((p) => p.id === authUser.id);
@@ -111,18 +136,53 @@ export function PuzzleExchangeApp() {
           await supabase.from("profiles").upsert(me, { onConflict: "id" });
         }
         setCurrentUser(me);
+
+        // Nếu tài khoản chưa có nhân vật nào, tự tạo "Nhân vật chính"
+        const myChars = charList.filter((c) => c.user_id === authUser.id);
+        if (myChars.length === 0) {
+          const { data: createdChar } = await supabase
+            .from("characters")
+            .insert({
+              user_id: authUser.id,
+              name: "Nhân vật chính",
+              is_default: true,
+            })
+            .select()
+            .single();
+          if (createdChar) {
+            charList = [...charList, createdChar as PlayerCharacter];
+          }
+        }
+
+        const updatedMyChars = charList.filter(
+          (c) => c.user_id === authUser.id
+        );
+        setActiveCharacterId((prev) => {
+          if (prev && updatedMyChars.some((c) => c.id === prev)) return prev;
+          return updatedMyChars[0]?.id ?? null;
+        });
+
         if (syncMyInventory) {
-          setMyInventory(
-            buildInventoryMap(invRows.filter((r) => r.user_id === authUser.id))
-          );
+          const grouped: Record<string, Record<string, number>> = {};
+          for (const c of updatedMyChars) {
+            grouped[c.id] = buildInventoryMap(
+              invRows.filter((r) => r.character_id === c.id)
+            );
+          }
+          setMyInventoriesByChar(grouped);
         }
       } else {
         setCurrentUser(null);
+        setActiveCharacterId(null);
         if (syncMyInventory) {
-          setMyInventory({});
+          setMyInventoriesByChar({});
         }
       }
 
+      setProfiles(profileList);
+      setCharacters(charList);
+      setAllInventoryRows(invRows);
+      setQuickLinks((linksRes.data ?? []) as QuickLinkPublic[]);
       setLoading(false);
     },
     [supabaseReady]
@@ -157,6 +217,13 @@ export function PuzzleExchangeApp() {
           void loadSupabaseData(false);
         }
       )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "characters" },
+        () => {
+          void loadSupabaseData(false);
+        }
+      )
       .subscribe();
 
     return () => {
@@ -165,6 +232,17 @@ export function PuzzleExchangeApp() {
       supabase.removeChannel(channel);
     };
   }, [supabaseReady, loadSupabaseData]);
+
+  const myCharacters = useMemo(() => {
+    if (!currentUser) return [];
+    return characters.filter((c) => c.user_id === currentUser.id);
+  }, [characters, currentUser]);
+
+  const effectiveCharId = activeCharacterId ?? myCharacters[0]?.id ?? null;
+  const activeInventory = useMemo(() => {
+    if (!effectiveCharId) return {};
+    return myInventoriesByChar[effectiveCharId] ?? {};
+  }, [effectiveCharId, myInventoriesByChar]);
 
   const handleLoginDiscord = async () => {
     if (!supabaseReady) {
@@ -185,12 +263,87 @@ export function PuzzleExchangeApp() {
     const supabase = createClient();
     await supabase.auth.signOut();
     setCurrentUser(null);
-    setMyInventory({});
+    setActiveCharacterId(null);
+    setMyInventoriesByChar({});
+  };
+
+  const handleCreateCharacter = async (name: string) => {
+    if (!currentUser) return;
+    if (!supabaseReady) {
+      const newChar: PlayerCharacter = {
+        id: `demo-char-${Date.now()}`,
+        user_id: currentUser.id,
+        name,
+        is_default: false,
+        created_at: new Date().toISOString(),
+      };
+      setCharacters((prev) => [...prev, newChar]);
+      setActiveCharacterId(newChar.id);
+      return;
+    }
+
+    const supabase = createClient();
+    const { data, error } = await supabase
+      .from("characters")
+      .insert({ user_id: currentUser.id, name, is_default: false })
+      .select()
+      .single();
+
+    if (error) {
+      setSaveError(`Lỗi tạo nhân vật: ${error.message}`);
+      return;
+    }
+    if (data) {
+      const created = data as PlayerCharacter;
+      setCharacters((prev) => [...prev, created]);
+      setActiveCharacterId(created.id);
+      setMyInventoriesByChar((prev) => ({ ...prev, [created.id]: {} }));
+    }
+  };
+
+  const handleRenameCharacter = async (charId: string, name: string) => {
+    setCharacters((prev) =>
+      prev.map((c) => (c.id === charId ? { ...c, name } : c))
+    );
+    if (!supabaseReady || !currentUser) return;
+
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("characters")
+      .update({ name })
+      .eq("id", charId)
+      .eq("user_id", currentUser.id);
+    if (error) {
+      setSaveError(`Lỗi đổi tên nhân vật: ${error.message}`);
+    }
+  };
+
+  const handleDeleteCharacter = async (charId: string) => {
+    if (myCharacters.length <= 1) return;
+    const remaining = myCharacters.filter((c) => c.id !== charId);
+    setCharacters((prev) => prev.filter((c) => c.id !== charId));
+    if (effectiveCharId === charId) {
+      setActiveCharacterId(remaining[0]?.id ?? null);
+    }
+
+    if (!supabaseReady || !currentUser) return;
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("characters")
+      .delete()
+      .eq("id", charId)
+      .eq("user_id", currentUser.id);
+    if (error) {
+      setSaveError(`Lỗi xóa nhân vật: ${error.message}`);
+    }
   };
 
   const handleUpdateQuantity = async (pieceId: string, newQuantity: number) => {
-    setMyInventory((prev) => {
-      const next = { ...prev, [pieceId]: newQuantity };
+    if (!effectiveCharId) return;
+
+    setMyInventoriesByChar((prev) => {
+      const charInv = { ...(prev[effectiveCharId] ?? {}), [pieceId]: newQuantity };
+      const next = { ...prev, [effectiveCharId]: charInv };
       if (!supabaseReady) {
         try {
           localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(next));
@@ -207,11 +360,12 @@ export function PuzzleExchangeApp() {
     const { error } = await supabase.from("user_inventory").upsert(
       {
         user_id: currentUser.id,
+        character_id: effectiveCharId,
         piece_id: pieceId,
         quantity: newQuantity,
         updated_at: new Date().toISOString(),
       },
-      { onConflict: "user_id,piece_id" }
+      { onConflict: "character_id,piece_id" }
     );
 
     if (error) {
@@ -224,8 +378,11 @@ export function PuzzleExchangeApp() {
   const handleBulkUpdateQuantities = async (
     updates: Record<string, number>
   ) => {
-    setMyInventory((prev) => {
-      const next = { ...prev, ...updates };
+    if (!effectiveCharId) return;
+
+    setMyInventoriesByChar((prev) => {
+      const charInv = { ...(prev[effectiveCharId] ?? {}), ...updates };
+      const next = { ...prev, [effectiveCharId]: charInv };
       if (!supabaseReady) {
         try {
           localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(next));
@@ -241,6 +398,7 @@ export function PuzzleExchangeApp() {
     const now = new Date().toISOString();
     const rows = Object.entries(updates).map(([pieceId, quantity]) => ({
       user_id: currentUser.id,
+      character_id: effectiveCharId,
       piece_id: pieceId,
       quantity,
       updated_at: now,
@@ -249,7 +407,7 @@ export function PuzzleExchangeApp() {
     const supabase = createClient();
     const { error } = await supabase
       .from("user_inventory")
-      .upsert(rows, { onConflict: "user_id,piece_id" });
+      .upsert(rows, { onConflict: "character_id,piece_id" });
 
     if (error) {
       setSaveError(`Lỗi lưu hàng loạt: ${error.message}`);
@@ -291,7 +449,7 @@ export function PuzzleExchangeApp() {
       note: note || null,
     });
     if (error) throw new Error(error.message);
-    await loadSupabaseData();
+    await loadSupabaseData(false);
   };
 
   const handleClaimQuickLink = async (linkId: string) => {
@@ -327,7 +485,7 @@ export function PuzzleExchangeApp() {
     if (error) {
       return { ok: false, error: error.message };
     }
-    await loadSupabaseData();
+    await loadSupabaseData(false);
     return data as { ok: boolean; share_url?: string; error?: string };
   };
 
@@ -340,18 +498,27 @@ export function PuzzleExchangeApp() {
     }
     const supabase = createClient();
     await supabase.rpc("report_expired_quick_link", { target_link_id: linkId });
-    await loadSupabaseData();
+    await loadSupabaseData(false);
   };
 
   const matches = useMemo(() => {
-    if (!currentUser) return [];
+    if (!currentUser || !effectiveCharId) return [];
     return computeTradeMatches(
       currentUser.id,
-      myInventory,
+      effectiveCharId,
+      activeInventory,
       profiles,
+      characters,
       allInventoryRows
     );
-  }, [currentUser, myInventory, profiles, allInventoryRows]);
+  }, [
+    currentUser,
+    effectiveCharId,
+    activeInventory,
+    profiles,
+    characters,
+    allInventoryRows,
+  ]);
 
   const availableLinksCount = useMemo(
     () => quickLinks.filter((l) => l.status === "available").length,
@@ -395,22 +562,8 @@ export function PuzzleExchangeApp() {
                   Đang chạy ở Chế độ Demo (dữ liệu mẫu)
                 </p>
                 <p className="mt-0.5 text-indigo-200/85">
-                  Bạn có thể trải nghiệm ngay toàn bộ giao diện 6 bộ tranh, ghép
-                  kèo và phát link. Để bật{" "}
-                  <strong>Đăng nhập Discord OAuth2 & Lưu dữ liệu thật</strong>,
-                  hãy tạo file{" "}
-                  <code className="rounded bg-slate-900 px-1.5 py-0.5 text-xs">
-                    .env.local
-                  </code>{" "}
-                  từ{" "}
-                  <code className="rounded bg-slate-900 px-1.5 py-0.5 text-xs">
-                    .env.local.example
-                  </code>{" "}
-                  và chạy{" "}
-                  <code className="rounded bg-slate-900 px-1.5 py-0.5 text-xs">
-                    supabase/schema.sql
-                  </code>
-                  .
+                  Bạn có thể trải nghiệm ngay toàn bộ giao diện 6 bộ tranh,
+                  nhiều nhân vật, ghép kèo và phát link.
                 </p>
               </div>
             </div>
@@ -431,8 +584,8 @@ export function PuzzleExchangeApp() {
                 Đăng nhập bằng Discord để lưu kho mảnh ghép & ghép kèo tự động
               </p>
               <p className="text-xs text-slate-300 mt-0.5">
-                Hệ thống chỉ lấy Tên hiển thị, Username và Avatar Discord để
-                người chơi khác liên hệ trao đổi với bạn.
+                Hỗ trợ quản lý nhiều nhân vật (nhiều acc) trên cùng 1 tài khoản
+                Discord.
               </p>
             </div>
             <button
@@ -452,7 +605,13 @@ export function PuzzleExchangeApp() {
           <>
             {activeTab === "collection" && (
               <MyCollectionTab
-                inventory={myInventory}
+                characters={myCharacters}
+                activeCharacterId={effectiveCharId}
+                onSelectCharacter={setActiveCharacterId}
+                onCreateCharacter={handleCreateCharacter}
+                onRenameCharacter={handleRenameCharacter}
+                onDeleteCharacter={handleDeleteCharacter}
+                inventory={activeInventory}
                 onUpdateQuantity={handleUpdateQuantity}
                 onBulkUpdate={handleBulkUpdateQuantities}
                 canEdit={canEdit}
@@ -464,6 +623,10 @@ export function PuzzleExchangeApp() {
               <TradeMatchTab
                 matches={matches}
                 profiles={profiles}
+                characters={characters}
+                myCharacters={myCharacters}
+                activeCharacterId={effectiveCharId}
+                onSelectCharacter={setActiveCharacterId}
                 allInventoryRows={allInventoryRows}
                 currentUserId={currentUser?.id ?? null}
               />
@@ -474,7 +637,7 @@ export function PuzzleExchangeApp() {
                 quickLinks={quickLinks}
                 profiles={profiles}
                 currentUserId={currentUser?.id ?? null}
-                myInventory={myInventory}
+                myInventory={activeInventory}
                 canEdit={canEdit}
                 onRequireLogin={handleLoginDiscord}
                 onCreateLink={handleCreateQuickLink}

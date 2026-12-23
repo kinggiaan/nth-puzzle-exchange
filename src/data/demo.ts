@@ -1,4 +1,9 @@
-import type { InventoryRow, PlayerProfile, QuickLinkPublic } from "@/lib/types";
+import type {
+  InventoryRow,
+  PlayerCharacter,
+  PlayerProfile,
+  QuickLinkPublic,
+} from "@/lib/types";
 
 export const DEMO_ME: PlayerProfile = {
   id: "demo-me",
@@ -37,91 +42,166 @@ export const DEMO_PROFILES: PlayerProfile[] = [
   },
 ];
 
-export const DEMO_INITIAL_MY_INVENTORY: Record<string, number> = {
-  "phuong-thanh-1": 2,
-  "phuong-thanh-2": 2,
-  "phuong-thanh-3": 1,
-  "phuong-thanh-4": 2,
-  "phuong-thanh-5": 1,
-  "phuong-thanh-6": 2,
-  "phuong-thanh-7": 1,
-  "phuong-thanh-8": 1,
-  "phuong-thanh-9": 1,
-  "phuong-thanh-10": 0,
+export const DEMO_CHARACTERS: PlayerCharacter[] = [
+  {
+    id: "demo-char-me-1",
+    user_id: "demo-me",
+    name: "Nhân vật chính",
+    is_default: true,
+    created_at: new Date().toISOString(),
+  },
+  {
+    id: "demo-char-me-2",
+    user_id: "demo-me",
+    name: "Acc phụ 1",
+    is_default: false,
+    created_at: new Date().toISOString(),
+  },
+  {
+    id: "demo-char-1a",
+    user_id: "demo-user-1",
+    name: "Tiểu Bạch (Chính)",
+    is_default: true,
+    created_at: new Date().toISOString(),
+  },
+  {
+    id: "demo-char-1b",
+    user_id: "demo-user-1",
+    name: "Tiểu Bạch (Acc 2)",
+    is_default: false,
+    created_at: new Date().toISOString(),
+  },
+  {
+    id: "demo-char-2",
+    user_id: "demo-user-2",
+    name: "Minh Nguyệt",
+    is_default: true,
+    created_at: new Date().toISOString(),
+  },
+  {
+    id: "demo-char-3",
+    user_id: "demo-user-3",
+    name: "Côn Lôn Kiếm",
+    is_default: true,
+    created_at: new Date().toISOString(),
+  },
+];
 
-  "tuyet-lac-thon-1": 2,
-  "tuyet-lac-thon-2": 1,
-  "tuyet-lac-thon-3": 3,
-  "tuyet-lac-thon-4": 4,
-  "tuyet-lac-thon-5": 1,
-  "tuyet-lac-thon-6": 2,
-  "tuyet-lac-thon-7": 1,
-  "tuyet-lac-thon-8": 2,
-  "tuyet-lac-thon-9": 0,
-  "tuyet-lac-thon-10": 1,
-
-  "hoi-phong-nguyen-1": 1,
-  "hoi-phong-nguyen-2": 2,
-  "hoi-phong-nguyen-3": 1,
-  "hoi-phong-nguyen-4": 1,
-  "hoi-phong-nguyen-5": 3,
-  "hoi-phong-nguyen-6": 1,
-  "hoi-phong-nguyen-7": 1,
-  "hoi-phong-nguyen-8": 1,
-  "hoi-phong-nguyen-9": 1,
-  "hoi-phong-nguyen-10": 0,
-};
+export const DEMO_INITIAL_MY_INVENTORIES: InventoryRow[] = [
+  ...[
+    ["phuong-thanh-1", 2],
+    ["phuong-thanh-2", 2],
+    ["phuong-thanh-3", 1],
+    ["phuong-thanh-4", 2],
+    ["phuong-thanh-5", 1],
+    ["phuong-thanh-6", 2],
+    ["phuong-thanh-7", 1],
+    ["phuong-thanh-8", 1],
+    ["phuong-thanh-9", 1],
+    ["phuong-thanh-10", 0],
+    ["tuyet-lac-thon-1", 2],
+    ["tuyet-lac-thon-2", 1],
+    ["tuyet-lac-thon-3", 3],
+    ["tuyet-lac-thon-4", 4],
+    ["tuyet-lac-thon-5", 1],
+    ["tuyet-lac-thon-6", 2],
+    ["tuyet-lac-thon-7", 1],
+    ["tuyet-lac-thon-8", 2],
+    ["tuyet-lac-thon-9", 0],
+    ["tuyet-lac-thon-10", 1],
+    ["hoi-phong-nguyen-1", 1],
+    ["hoi-phong-nguyen-2", 2],
+    ["hoi-phong-nguyen-3", 1],
+    ["hoi-phong-nguyen-4", 1],
+    ["hoi-phong-nguyen-5", 3],
+    ["hoi-phong-nguyen-6", 1],
+    ["hoi-phong-nguyen-7", 1],
+    ["hoi-phong-nguyen-8", 1],
+    ["hoi-phong-nguyen-9", 1],
+    ["hoi-phong-nguyen-10", 0],
+  ].map(([piece_id, quantity]) => ({
+    user_id: "demo-me",
+    character_id: "demo-char-me-1",
+    piece_id: piece_id as string,
+    quantity: quantity as number,
+    updated_at: new Date().toISOString(),
+  })),
+  {
+    user_id: "demo-me",
+    character_id: "demo-char-me-2",
+    piece_id: "phuong-thanh-10",
+    quantity: 2,
+    updated_at: new Date().toISOString(),
+  },
+  {
+    user_id: "demo-me",
+    character_id: "demo-char-me-2",
+    piece_id: "van-van-tri-1",
+    quantity: 0,
+    updated_at: new Date().toISOString(),
+  },
+];
 
 export const DEMO_OTHER_INVENTORIES: InventoryRow[] = [
-  // Tiểu Bạch dư Phượng Thành 10 & Tuyết Lạc Thôn 9, thiếu Phượng Thành 2 & Tuyết Lạc Thôn 8
   {
     user_id: "demo-user-1",
+    character_id: "demo-char-1a",
     piece_id: "phuong-thanh-10",
     quantity: 2,
     updated_at: new Date(Date.now() - 4 * 60 * 1000).toISOString(),
   },
   {
     user_id: "demo-user-1",
+    character_id: "demo-char-1a",
     piece_id: "tuyet-lac-thon-9",
     quantity: 2,
     updated_at: new Date(Date.now() - 4 * 60 * 1000).toISOString(),
   },
   {
     user_id: "demo-user-1",
+    character_id: "demo-char-1a",
     piece_id: "phuong-thanh-2",
     quantity: 0,
     updated_at: new Date(Date.now() - 4 * 60 * 1000).toISOString(),
   },
   {
     user_id: "demo-user-1",
+    character_id: "demo-char-1b",
+    piece_id: "van-van-tri-1",
+    quantity: 2,
+    updated_at: new Date(Date.now() - 9 * 60 * 1000).toISOString(),
+  },
+  {
+    user_id: "demo-user-1",
+    character_id: "demo-char-1b",
     piece_id: "tuyet-lac-thon-8",
     quantity: 0,
-    updated_at: new Date(Date.now() - 4 * 60 * 1000).toISOString(),
+    updated_at: new Date(Date.now() - 9 * 60 * 1000).toISOString(),
   },
-
-  // Minh Nguyệt dư Hồi Phong Nguyên 10, thiếu Hồi Phong Nguyên 5
   {
     user_id: "demo-user-2",
+    character_id: "demo-char-2",
     piece_id: "hoi-phong-nguyen-10",
     quantity: 2,
     updated_at: new Date(Date.now() - 18 * 60 * 1000).toISOString(),
   },
   {
     user_id: "demo-user-2",
+    character_id: "demo-char-2",
     piece_id: "hoi-phong-nguyen-5",
     quantity: 0,
     updated_at: new Date(Date.now() - 18 * 60 * 1000).toISOString(),
   },
-
-  // Côn Lôn Kiếm dư Côn Lôn Đêm Tuyết 15, thiếu Phượng Thành 4
   {
     user_id: "demo-user-3",
+    character_id: "demo-char-3",
     piece_id: "con-lon-dem-tuyet-15",
     quantity: 3,
     updated_at: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
   },
   {
     user_id: "demo-user-3",
+    character_id: "demo-char-3",
     piece_id: "phuong-thanh-4",
     quantity: 0,
     updated_at: new Date(Date.now() - 45 * 60 * 1000).toISOString(),

@@ -66,16 +66,44 @@ create trigger on_auth_user_created
   after insert or update on auth.users
   for each row execute procedure public.handle_new_user();
 
--- 2. Bảng user_inventory lưu số lượng mảnh ghép của từng người chơi
+-- 2. Bảng characters: mỗi tài khoản Discord có thể tạo nhiều nhân vật
+create table if not exists public.characters (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  name text not null,
+  is_default boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+alter table public.characters enable row level security;
+
+create policy "Mọi người có thể xem danh sách nhân vật"
+  on public.characters for select
+  using (true);
+
+create policy "Người dùng tự thêm nhân vật của mình"
+  on public.characters for insert
+  with check (auth.uid() = user_id);
+
+create policy "Người dùng tự sửa nhân vật của mình"
+  on public.characters for update
+  using (auth.uid() = user_id);
+
+create policy "Người dùng tự xóa nhân vật của mình"
+  on public.characters for delete
+  using (auth.uid() = user_id);
+
+-- 3. Bảng user_inventory lưu số lượng mảnh ghép theo từng nhân vật (character_id)
 -- quantity = 0: Chưa có (Thiếu)
 -- quantity = 1: Đã có (Đủ dùng)
 -- quantity >= 2: Đang dư (quantity - 1 mảnh có thể chia sẻ)
 create table if not exists public.user_inventory (
   user_id uuid not null references public.profiles(id) on delete cascade,
+  character_id uuid not null references public.characters(id) on delete cascade,
   piece_id text not null,
   quantity integer not null default 0 check (quantity >= 0 and quantity <= 99),
   updated_at timestamptz not null default now(),
-  primary key (user_id, piece_id)
+  primary key (character_id, piece_id)
 );
 
 alter table public.user_inventory enable row level security;
@@ -96,7 +124,7 @@ create policy "Người dùng tự xóa kho của mình"
   on public.user_inventory for delete
   using (auth.uid() = user_id);
 
--- 3. Bảng quick_links cho tính năng Phát Link Nhanh (1 người nhận là hết hiệu lực)
+-- 4. Bảng quick_links cho tính năng Phát Link Nhanh (1 người nhận là hết hiệu lực)
 create table if not exists public.quick_links (
   id uuid primary key default gen_random_uuid(),
   owner_id uuid not null references public.profiles(id) on delete cascade,
@@ -111,8 +139,6 @@ create table if not exists public.quick_links (
 
 alter table public.quick_links enable row level security;
 
--- Chỉ chủ sở hữu hoặc người đã nhận được mới thấy trực tiếp share_url ở bảng gốc
--- Danh sách công khai dùng view quick_links_public để chống snipe link từ DevTools
 create policy "Chủ link hoặc người nhận xem được chi tiết link"
   on public.quick_links for select
   using (auth.uid() = owner_id or auth.uid() = claimed_by);
@@ -129,7 +155,6 @@ create policy "Chủ link có thể xóa link của mình"
   on public.quick_links for delete
   using (auth.uid() = owner_id);
 
--- View công khai không lộ share_url trước khi bấm nhận
 create or replace view public.quick_links_public as
 select
   q.id,
@@ -142,7 +167,6 @@ select
   q.created_at
 from public.quick_links q;
 
--- RPC nhận link nguyên tử (Atomic): người click đầu tiên nhận được url và khóa link ngay lập tức
 create or replace function public.claim_quick_link(target_link_id uuid)
 returns jsonb
 language plpgsql
@@ -178,7 +202,6 @@ begin
 end;
 $$;
 
--- RPC báo link đã hết hạn (nếu người phát dán link đã dùng)
 create or replace function public.report_expired_quick_link(target_link_id uuid)
 returns void
 language plpgsql
@@ -195,7 +218,8 @@ begin
 end;
 $$;
 
--- Bật Realtime cho quick_links và user_inventory
+-- Bật Realtime
+alter publication supabase_realtime add table public.characters;
 alter publication supabase_realtime add table public.quick_links;
 alter publication supabase_realtime add table public.user_inventory;
 
@@ -203,6 +227,9 @@ alter publication supabase_realtime add table public.user_inventory;
 grant usage on schema public to anon, authenticated;
 grant select on public.profiles to anon, authenticated;
 grant insert, update on public.profiles to authenticated;
+
+grant select on public.characters to anon, authenticated;
+grant insert, update, delete on public.characters to authenticated;
 
 grant select on public.user_inventory to anon, authenticated;
 grant insert, update, delete on public.user_inventory to authenticated;
