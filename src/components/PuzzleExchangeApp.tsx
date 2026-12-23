@@ -221,6 +221,43 @@ export function PuzzleExchangeApp() {
     }
   };
 
+  const handleBulkUpdateQuantities = async (
+    updates: Record<string, number>
+  ) => {
+    setMyInventory((prev) => {
+      const next = { ...prev, ...updates };
+      if (!supabaseReady) {
+        try {
+          localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+      }
+      return next;
+    });
+
+    if (!supabaseReady || !currentUser) return;
+
+    const now = new Date().toISOString();
+    const rows = Object.entries(updates).map(([pieceId, quantity]) => ({
+      user_id: currentUser.id,
+      piece_id: pieceId,
+      quantity,
+      updated_at: now,
+    }));
+
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("user_inventory")
+      .upsert(rows, { onConflict: "user_id,piece_id" });
+
+    if (error) {
+      setSaveError(`Lỗi lưu hàng loạt: ${error.message}`);
+    } else {
+      setSaveError(null);
+    }
+  };
+
   const handleCreateQuickLink = async (
     pieceId: string,
     shareUrl: string,
@@ -417,6 +454,7 @@ export function PuzzleExchangeApp() {
               <MyCollectionTab
                 inventory={myInventory}
                 onUpdateQuantity={handleUpdateQuantity}
+                onBulkUpdate={handleBulkUpdateQuantities}
                 canEdit={canEdit}
                 onRequireLogin={handleLoginDiscord}
               />
