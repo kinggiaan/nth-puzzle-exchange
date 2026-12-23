@@ -237,6 +237,20 @@ export function PuzzleExchangeApp() {
     }
   };
 
+  const handleUndoTrade = async (
+    receivedPieceId: string,
+    givenPieceId?: string
+  ) => {
+    const currentRec = myInventory[receivedPieceId] ?? 0;
+    if (currentRec >= 1) {
+      await handleUpdateQuantity(receivedPieceId, currentRec - 1);
+    }
+    if (givenPieceId) {
+      const currentGiven = myInventory[givenPieceId] ?? 0;
+      await handleUpdateQuantity(givenPieceId, currentGiven + 1);
+    }
+  };
+
   const handleCreateQuickLink = async (
     pieceId: string,
     shareUrl: string,
@@ -445,6 +459,7 @@ export function PuzzleExchangeApp() {
                 allInventoryRows={allInventoryRows}
                 currentUserId={currentUser?.id ?? null}
                 onCompleteTrade={handleCompleteTrade}
+                onUndoTrade={handleUndoTrade}
                 canEdit={canEdit}
                 onRequireLogin={handleLoginDiscord}
               />
