@@ -54,8 +54,6 @@ export function computeTradeMatches(
   for (const [partnerCharId, data] of byCharacter.entries()) {
     const partnerCharacter = characterMap.get(partnerCharId);
     if (!partnerCharacter) continue;
-    // Không tự ghép với nhân vật khác của chính mình ở tab Ghép kèo
-    if (partnerCharacter.user_id === currentUserId) continue;
 
     const partner = profileMap.get(partnerCharacter.user_id);
     if (!partner) continue;
@@ -89,6 +87,9 @@ export function computeTradeMatches(
   }
 
   matches.sort((a, b) => {
+    const aIsSelf = a.partner.id === currentUserId ? 1 : 0;
+    const bIsSelf = b.partner.id === currentUserId ? 1 : 0;
+    if (bIsSelf !== aIsSelf) return bIsSelf - aIsSelf;
     if (b.mutualScore !== a.mutualScore) return b.mutualScore - a.mutualScore;
     if (b.theyCanGiveYou.length !== a.theyCanGiveYou.length) {
       return b.theyCanGiveYou.length - a.theyCanGiveYou.length;

@@ -129,7 +129,7 @@ export function TradeMatchTab({
     const q = communitySearch.trim().toLowerCase();
 
     return characters
-      .filter((c) => c.user_id !== currentUserId)
+      .filter((c) => c.id !== activeCharacterId)
       .map((char) => {
         const profile = profileMap.get(char.user_id);
         if (!profile) return null;
@@ -168,7 +168,7 @@ export function TradeMatchTab({
       })
       .filter((x): x is NonNullable<typeof x> => Boolean(x))
       .sort((a, b) => b.lastUpdated.localeCompare(a.lastUpdated));
-  }, [profiles, characters, allInventoryRows, currentUserId, communitySearch]);
+  }, [profiles, characters, allInventoryRows, activeCharacterId, communitySearch]);
 
   const handleCopyText = async (key: string, text: string) => {
     await navigator.clipboard.writeText(text);
@@ -305,6 +305,11 @@ export function TradeMatchTab({
                             <span className="rounded-full bg-indigo-500/20 border border-indigo-400/30 px-2 py-0.5 text-[10px] font-semibold text-indigo-200">
                               NV: {match.partnerCharacter.name}
                             </span>
+                            {match.partner.id === currentUserId && (
+                              <span className="rounded-full bg-cyan-500/20 border border-cyan-400/40 px-2 py-0.5 text-[10px] font-semibold text-cyan-200">
+                                Acc của bạn
+                              </span>
+                            )}
                             {isMutual && (
                               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
                                 <ArrowLeftRight className="w-3 h-3" />
@@ -627,6 +632,11 @@ export function TradeMatchTab({
                               <span className="rounded-full bg-indigo-500/20 border border-indigo-400/30 px-2 py-0.5 text-[10px] font-semibold text-indigo-200">
                                 NV: {character.name}
                               </span>
+                              {profile.id === currentUserId && (
+                                <span className="rounded-full bg-cyan-500/20 border border-cyan-400/40 px-2 py-0.5 text-[10px] font-semibold text-cyan-200">
+                                  Acc của bạn
+                                </span>
+                              )}
                             </div>
                             <p className="text-xs text-slate-400">
                               @{profile.username} • Cập nhật{" "}
