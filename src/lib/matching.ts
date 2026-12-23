@@ -126,22 +126,32 @@ export function buildDiscordSummaryText(myInventory: Record<string, number>): st
 
 /**
  * Tạo tin nhắn mẫu khi nhắn tin Discord cho đối tác
+ * Có thể truyền selectedWantId / selectedGiveId để nhắn xin/đổi đúng 1 mảnh cụ thể.
  */
-export function buildTradeDmTemplate(match: TradeMatch): string {
-  const wantList = match.theyCanGiveYou
-    .slice(0, 3)
-    .map((x) => PIECE_MAP[x.pieceId]?.name ?? x.pieceId)
-    .join(", ");
-  const giveList = match.youCanGiveThem
-    .slice(0, 3)
-    .map((x) => PIECE_MAP[x.pieceId]?.name ?? x.pieceId)
-    .join(", ");
+export function buildTradeDmTemplate(
+  match: TradeMatch,
+  selectedWantId?: string,
+  selectedGiveId?: string
+): string {
+  const partnerName = match.partner.display_name || match.partner.username;
+  const wantList = selectedWantId
+    ? PIECE_MAP[selectedWantId]?.name ?? selectedWantId
+    : match.theyCanGiveYou
+        .slice(0, 3)
+        .map((x) => PIECE_MAP[x.pieceId]?.name ?? x.pieceId)
+        .join(", ");
+  const giveList = selectedGiveId
+    ? PIECE_MAP[selectedGiveId]?.name ?? selectedGiveId
+    : match.youCanGiveThem
+        .slice(0, 3)
+        .map((x) => PIECE_MAP[x.pieceId]?.name ?? x.pieceId)
+        .join(", ");
 
   if (wantList && giveList) {
-    return `Chào ${match.partner.display_name || match.partner.username}! Mình thấy bạn đang dư [${wantList}] và thiếu [${giveList}]. Mình đổi link với nhau nhé!`;
+    return `Chào ${partnerName}! Mình đang cần mảnh [${wantList}] bạn dư, và mình có [${giveList}] bạn đang thiếu. Mình đổi link với nhau nhé!`;
   }
   if (wantList) {
-    return `Chào ${match.partner.display_name || match.partner.username}! Mình thấy bạn đang dư [${wantList}], bạn có thể chia sẻ cho mình xin 1 link được không?`;
+    return `Chào ${partnerName}! Mình thấy bạn đang dư [${wantList}], bạn có thể chia sẻ cho mình xin 1 link được không?`;
   }
-  return `Chào ${match.partner.display_name || match.partner.username}! Mình đang dư [${giveList}] mà thấy bạn thiếu, mình gửi link cho bạn nhé!`;
+  return `Chào ${partnerName}! Mình đang dư [${giveList}] mà thấy bạn thiếu, mình gửi link cho bạn nhé!`;
 }

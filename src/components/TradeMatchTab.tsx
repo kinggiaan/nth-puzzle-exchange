@@ -48,6 +48,12 @@ export function TradeMatchTab({
     PUZZLE_SETS[0].pieces[9]?.id ?? PUZZLE_SETS[0].pieces[0].id
   );
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [selectedWantByPartner, setSelectedWantByPartner] = useState<
+    Record<string, string>
+  >({});
+  const [selectedGiveByPartner, setSelectedGiveByPartner] = useState<
+    Record<string, string>
+  >({});
 
   const selectedSet =
     PUZZLE_SETS.find((s) => s.id === filterSetId) ?? PUZZLE_SETS[0];
@@ -139,9 +145,17 @@ export function TradeMatchTab({
               const discordUrl = match.partner.discord_id
                 ? `https://discord.com/users/${match.partner.discord_id}`
                 : null;
-              const dmTemplate = buildTradeDmTemplate(match);
-              const firstReceive = match.theyCanGiveYou[0]?.pieceId;
-              const firstGive = match.youCanGiveThem[0]?.pieceId;
+              const selectedWant = selectedWantByPartner[match.partner.id];
+              const selectedGive = selectedGiveByPartner[match.partner.id];
+              const dmTemplate = buildTradeDmTemplate(
+                match,
+                selectedWant,
+                selectedGive
+              );
+              const firstReceive =
+                selectedWant ?? match.theyCanGiveYou[0]?.pieceId;
+              const firstGive =
+                selectedGive ?? match.youCanGiveThem[0]?.pieceId;
 
               return (
                 <div
@@ -194,23 +208,39 @@ export function TradeMatchTab({
                       </div>
                     </div>
 
-                    {/* Chi tiết mảnh đổi */}
+                    {/* Chi tiết mảnh đổi (bấm vào mảnh để chọn đúng 1 mảnh muốn nhắn) */}
                     <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-2.5">
                         <p className="text-[11px] font-semibold text-emerald-300 mb-1.5">
-                          Họ dư (Bạn đang thiếu):
+                          Họ dư (Bấm để chọn mảnh muốn xin):
                         </p>
                         {match.theyCanGiveYou.length > 0 ? (
                           <div className="flex flex-wrap gap-1.5">
-                            {match.theyCanGiveYou.map((item) => (
-                              <span
-                                key={item.pieceId}
-                                className="rounded-md bg-slate-900 border border-emerald-500/30 px-2 py-0.5 text-xs text-slate-200"
-                              >
-                                {PIECE_MAP[item.pieceId]?.name ?? item.pieceId}
-                                {item.extraQty > 1 ? ` (x${item.extraQty})` : ""}
-                              </span>
-                            ))}
+                            {match.theyCanGiveYou.map((item) => {
+                              const isPicked = selectedWant === item.pieceId;
+                              return (
+                                <button
+                                  type="button"
+                                  key={item.pieceId}
+                                  onClick={() =>
+                                    setSelectedWantByPartner((prev) => ({
+                                      ...prev,
+                                      [match.partner.id]: isPicked
+                                        ? ""
+                                        : item.pieceId,
+                                    }))
+                                  }
+                                  className={`rounded-md border px-2 py-0.5 text-xs transition-colors ${
+                                    isPicked
+                                      ? "bg-emerald-500/25 border-emerald-400 text-emerald-100 font-semibold"
+                                      : "bg-slate-900 border-emerald-500/30 text-slate-200 hover:border-emerald-400/70"
+                                  }`}
+                                >
+                                  {PIECE_MAP[item.pieceId]?.name ?? item.pieceId}
+                                  {item.extraQty > 1 ? ` (x${item.extraQty})` : ""}
+                                </button>
+                              );
+                            })}
                           </div>
                         ) : (
                           <p className="text-xs text-slate-500">Không có</p>
@@ -219,18 +249,34 @@ export function TradeMatchTab({
 
                       <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-2.5">
                         <p className="text-[11px] font-semibold text-amber-300 mb-1.5">
-                          Bạn dư (Họ đang thiếu):
+                          Bạn dư (Bấm để chọn mảnh đổi lại):
                         </p>
                         {match.youCanGiveThem.length > 0 ? (
                           <div className="flex flex-wrap gap-1.5">
-                            {match.youCanGiveThem.map((item) => (
-                              <span
-                                key={item.pieceId}
-                                className="rounded-md bg-slate-900 border border-amber-500/30 px-2 py-0.5 text-xs text-slate-200"
-                              >
-                                {PIECE_MAP[item.pieceId]?.name ?? item.pieceId}
-                              </span>
-                            ))}
+                            {match.youCanGiveThem.map((item) => {
+                              const isPicked = selectedGive === item.pieceId;
+                              return (
+                                <button
+                                  type="button"
+                                  key={item.pieceId}
+                                  onClick={() =>
+                                    setSelectedGiveByPartner((prev) => ({
+                                      ...prev,
+                                      [match.partner.id]: isPicked
+                                        ? ""
+                                        : item.pieceId,
+                                    }))
+                                  }
+                                  className={`rounded-md border px-2 py-0.5 text-xs transition-colors ${
+                                    isPicked
+                                      ? "bg-amber-500/25 border-amber-400 text-amber-100 font-semibold"
+                                      : "bg-slate-900 border-amber-500/30 text-slate-200 hover:border-amber-400/70"
+                                  }`}
+                                >
+                                  {PIECE_MAP[item.pieceId]?.name ?? item.pieceId}
+                                </button>
+                              );
+                            })}
                           </div>
                         ) : (
                           <p className="text-xs text-slate-500">Không có</p>
